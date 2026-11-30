@@ -93,3 +93,100 @@ button.expand:hover { background: #eaf3ff; }
 .rankbar { flex: 1 1 auto; background: #eef0f2; border-radius: 3px; height: 16px; }
 .rankfill { display: block; height: 16px; border-radius: 3px; min-width: 2px; }
 .rankval { flex: 0 0 96px; text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Analysis: daily bars joined to a wiki x day heatmap (view "daily_heatmap").
+   Every row shares one column template (label column + one column per day), so
+   heatmap columns line up with the bars above at any width. */
+.dhperiod { display: flex; flex-direction: column; gap: 4px; }
+.dhrange { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.dhrange input[type=date] { padding: 3px 5px; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
+button.preset {
+  border: 1px solid var(--line); background: #fff; border-radius: 4px;
+  padding: 3px 9px; cursor: pointer; font-size: 13px;
+}
+button.preset.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+em.allwikis { padding-top: 2px; }
+em.dhkind { margin-right: 14px; }
+.dh { --dhlab: 130px; }
+.dh h3 { font-size: 14px; margin: 18px 0 6px; }
+.dhtabs { display: flex; flex-wrap: wrap; gap: 2px 18px; border-bottom: 1px solid var(--line); margin: 6px 0 8px; }
+.dhtab {
+  border: 0; background: none; padding: 4px 0 6px; cursor: pointer; font-size: 12.5px; color: var(--fg);
+  border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.dhtab.on { color: #d33; border-bottom-color: #d33; }
+.dhtab:hover { color: var(--accent); }
+.dhlegend { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; font-size: 12px; margin: 0 0 4px; }
+.dhlegend .sw { display: inline-flex; align-items: center; gap: 4px; }
+.dhlegend .sw i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; }
+.dhwrap { display: flex; gap: 14px; align-items: flex-start; }
+.dhmain { flex: 1 1 auto; min-width: 0; }
+.dhrow { display: grid; }
+.dhdates { height: 72px; }
+.dhdate { position: relative; }
+.dhdate span {
+  position: absolute; left: 50%; bottom: 4px; transform-origin: left bottom;
+  transform: rotate(-45deg); white-space: nowrap; font-size: 10.5px; color: var(--muted);
+}
+.dhbars { height: 240px; grid-template-rows: 100%; }
+.dhaxis { position: relative; grid-row: 1; grid-column: 1; margin-right: 6px; }
+.dhaxis span {
+  position: absolute; right: 0; transform: translateY(50%); font-size: 10.5px;
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.dhgridlines { position: relative; grid-row: 1; border-bottom: 1px solid var(--line); }
+.dhgridlines i { position: absolute; left: 0; right: 0; border-top: 1px solid #eaecf0; }
+.dhbar {
+  grid-row: 1; position: relative; z-index: 1; display: flex; flex-direction: column-reverse;
+  margin: 0 min(1.5px, 10%); min-width: 1px;  /* ~3px gap between bars, less when columns are narrow */
+}
+.dhbar i { display: block; width: 100%; }
+.dhbar:hover { outline: 1px solid var(--accent); }
+.dhtip {
+  position: fixed; z-index: 50; display: none; pointer-events: none;
+  grid-template-columns: auto auto; column-gap: 10px; row-gap: 6px; align-items: baseline;
+  background: #fff; color: var(--fg); border: 1px solid #eaecf0; border-radius: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .14); padding: 12px 16px; font-size: 14px; line-height: 1.25;
+}
+.dhtip .k { color: #72777d; text-align: right; white-space: nowrap; }
+.dhtip .v { color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dhtip .h { grid-column: 1 / -1; max-width: 300px; font-size: 13px; line-height: 1.35; white-space: pre-line; }
+/* informational tooltips (instructions, descriptions): light text on dark */
+.dhtip.info {
+  background: #202122; color: #fff; border-color: #202122; border-radius: 6px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .25); padding: 7px 10px;
+}
+.dhtip.info .h { color: #fff; }
+.dh h3 .dhcopy {
+  display: inline-flex; align-items: center; justify-content: center; vertical-align: -3px;
+  width: 24px; height: 24px; margin-left: 6px; padding: 0; border: 1px solid transparent;
+  border-radius: 4px; background: none; color: var(--muted); cursor: pointer;
+}
+.dh h3 .dhcopy:hover { border-color: var(--line); color: var(--accent); }
+.dh h3 .dhcopy.ok { color: #14866d; }
+.dhsort { height: 22px; margin: 2px 0; }
+.dhsort button {
+  border: 0; background: none; padding: 0; cursor: pointer; font-size: 12px; line-height: 22px; color: var(--fg);
+}
+.dhsortcell:hover { background: #eaf3ff; }
+.dhsortcell:hover:empty::after { content: "▽"; color: var(--muted); }
+button.dhname { text-align: right; padding-right: 8px; font-weight: 600; }
+button.dhname:hover { color: var(--accent); }
+.dhhrow { height: 18px; }
+.dhhrow:hover .dhwiki { color: var(--accent); }
+.dhwiki {
+  text-align: right; padding-right: 8px; font-size: 12px; line-height: 18px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dhcell { min-width: 0; }
+.dhcell:hover { outline: 1px solid var(--fg); position: relative; z-index: 1; }
+.dhmore { margin: 8px 0 0 var(--dhlab); }
+.dhmore button.expand { margin-left: 0; }
+.dhscale { flex: 0 0 72px; margin-top: 336px; position: sticky; top: 10px; font-size: 11px; }
+.dhscaletitle { font-weight: 600; margin-bottom: 6px; }
+.dhscalebar { position: relative; width: 14px; height: 200px; border-radius: 2px; }
+.dhscalebar span {
+  position: absolute; left: 20px; transform: translateY(50%); white-space: nowrap;
+  color: var(--muted); font-variant-numeric: tabular-nums;
+}
+@media (max-width: 700px) { .dh { --dhlab: 90px; } .dhscale { display: none; } }
