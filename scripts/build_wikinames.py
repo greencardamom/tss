@@ -6,12 +6,15 @@
 
 The dashboard shows these as tooltips on wiki names. The source is the public
 sitematrix on meta.wikimedia.org, fetched with `wikiget -U` (no direct API
-calls from here: wikiget owns the User-Agent, maxlag and retries). The file is
-static: re-run this script when Wikimedia adds wikis, then deploy. Stdlib only.
+calls from here: wikiget owns the User-Agent, maxlag and retries). The
+sitematrix changes regularly (wikis added, closed, renamed), so tsssave.sh runs
+this on every deploy; a failure there warns and deploys the existing file.
+It leaves the file untouched when nothing changed, and refuses to write if the
+wiki count drops more than 10%. Stdlib only.
 
-Run it on slater, in the staging copy of the repo, then ./tsssave.sh. Not on
-acre (the next staging rsync overwrites it) or Toolforge (the deployed checkout
-is pulled from GitHub, never edited in place).
+Runs on slater, in the staging copy of the repo. Not on acre (the next staging
+rsync overwrites it) or Toolforge (the deployed checkout is pulled from GitHub,
+never edited in place).
 
 Usage: build_wikinames.py [OUTFILE]   (default: python/src/static/wikinames.json)
        WIKIGET=/path/to/wikiget overrides the wikiget lookup.
@@ -88,11 +91,36 @@ def main():
     out = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_OUT
     names = build(fetch_sitematrix())
     # one entry per line, sorted, so updates diff cleanly
-    with open(out, "w", encoding="utf-8") as f:
-        f.write("{\n" + ",\n".join(
-            "  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False))
-            for k, v in sorted(names.items())) + "\n}\n")
-    print("%d wikis -> %s" % (len(names), os.path.normpath(out)))
+    text = "{\n" + ",\n".join(
+        "  %s: %s" % (json.dumps(k), json.dumps(v, ensure_ascii=False))
+        for k, v in sorted(names.items())) + "\n}\n"
+    old = None
+    if os.path.exists(out):
+        with open(out, encoding="utf-8") as f:
+            old_text = f.read()
+        if old_text == text:
+            print("%d wikis, unchanged: %s" % (len(names), os.path.normpath(out)))
+            return
+        try:
+            old = json.loads(old_text)
+        except ValueError:
+            old = None
+    # runs unattended from tsssave.sh: a short sitematrix must not wipe out names
+    if old and len(names) < 0.9 * len(old):
+        sys.exit("build_wikinames: %d wikis vs %d in %s (>10%% drop); not writing"
+                 % (len(names), len(old), out))
+    tmp = out + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, out)
+    if old:
+        added = sorted(set(names) - set(old))
+        removed = sorted(set(old) - set(names))
+        renamed = sorted(k for k in names if k in old and names[k] != old[k])
+        print("%d wikis -> %s (+%d added, -%d removed, %d renamed)"
+              % (len(names), os.path.normpath(out), len(added), len(removed), len(renamed)))
+    else:
+        print("%d wikis -> %s" % (len(names), os.path.normpath(out)))
 
 
 if __name__ == "__main__":

@@ -22,6 +22,14 @@ if [ "${1:-}" = "--pushonly" ]; then
 fi
 
 MSG="${*:-tss update $(date '+%Y-%m-%d %H:%M:%S')}"
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+# The sitematrix changes regularly; refresh the dbname -> wiki name tooltips on
+# every deploy. Never blocks the deploy: on failure the existing file ships.
+echo "==> refresh wiki names (sitematrix via wikiget)"
+if ! python3 "$HERE/scripts/build_wikinames.py" | sed 's/^/    /'; then
+  echo "    WARNING: wikinames refresh failed; deploying the existing wikinames.json" >&2
+fi
 
 echo "==> copy to acre"
 /home/greenc/scripts/push_staging_repos.sh tss
