@@ -172,9 +172,9 @@
   "analysis.churn.q": "Link churn — are archive links also being removed?",
   "analysis.churn.note": "Every year editors and bots <b>add</b> archive links (the upper line, observed live from Wikipedia edits). But the total stock of archive links in the inventory grows by <b>less</b> than that each year (the lower line) — so links are also being removed: dead-link cleanup, deleted pages, reverts, or replacement with a working live URL. The gap between the two lines is roughly how many were removed.<br><br>Read this as a rough indicator, not an exact count. The two lines come from different measurements: additions are seen across all of Wikipedia, while the inventory baseline currently tracks only the ~66 largest wikis — so the gap tends to overstate removals. The current year is still in progress.",
 
-  "analysis.link_edits.q": "IABot Daily Insights",
-  "analysis.link_edits.title": "IABot Daily Insights",
-  "analysis.link_edits.note": "Links that InternetArchiveBot handled each day across all wikis, from its own <a href='https://meta.wikimedia.org/wiki/InternetArchiveBot/API'>statistics API</a>.<br><br>The bars are all wikis combined; the heatmap below breaks the same days down by wiki.<br>Click under a bar to rank the wikis by that day, or on <b>Wiki</b> to sort by name.",
+  "analysis.iabot_daily.q": "IABot Daily Insights",
+  "analysis.iabot_daily.title": "IABot Daily Insights",
+  "analysis.iabot_daily.note": "Links that InternetArchiveBot handled each day across all wikis, from its own <a href='https://meta.wikimedia.org/wiki/InternetArchiveBot/API'>statistics API</a>.<br><br>The bars are all wikis combined; the heatmap below breaks the same days down by wiki.<br>Click under a bar to rank the wikis by that day, or on <b>Wiki</b> to sort by name.",
   "ui.dh.from": "From",
   "ui.dh.to": "to",
   "ui.dh.lastn": "Last %d days",

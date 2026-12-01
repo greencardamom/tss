@@ -234,11 +234,11 @@
       ]
     },
     {
-      "id": "link_edits",
-      "q": "analysis.link_edits.q",
-      "note": "analysis.link_edits.note",
+      "id": "iabot_daily",
+      "q": "analysis.iabot_daily.q",
+      "note": "analysis.iabot_daily.note",
       "view": "daily_heatmap",
-      "title": "analysis.link_edits.title",
+      "title": "analysis.iabot_daily.title",
       "source": "iabotapi",
       "metrics": [
         "dead_links",
