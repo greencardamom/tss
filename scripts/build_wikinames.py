@@ -5,18 +5,24 @@
   commonswiki -> "Wikimedia Commons"
 
 The dashboard shows these as tooltips on wiki names. The source is the public
-sitematrix on meta.wikimedia.org. The file is static: re-run this script when
-Wikimedia adds wikis, then deploy. Stdlib only.
+sitematrix on meta.wikimedia.org, fetched with `wikiget -U` (no direct API
+calls from here: wikiget owns the User-Agent, maxlag and retries). The file is
+static: re-run this script when Wikimedia adds wikis, then deploy. Stdlib only.
+
+Run it on slater, in the staging copy of the repo, then ./tsssave.sh. Not on
+acre (the next staging rsync overwrites it) or Toolforge (the deployed checkout
+is pulled from GitHub, never edited in place).
 
 Usage: build_wikinames.py [OUTFILE]   (default: python/src/static/wikinames.json)
+       WIKIGET=/path/to/wikiget overrides the wikiget lookup.
 """
 import json
 import os
+import shutil
+import subprocess
 import sys
-import urllib.request
 
 URL = "https://meta.wikimedia.org/w/api.php?action=sitematrix&format=json&formatversion=2"
-UA = "tss/1.0 (https://github.com/greencardamom/tss) python-urllib"   # WMF UA policy
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.join(HERE, "..", "python", "src", "static", "wikinames.json")
 
@@ -56,12 +62,31 @@ def build(sm):
     return names
 
 
+def find_wikiget():
+    for cand in (os.environ.get("WIKIGET"), shutil.which("wikiget"),
+                 os.path.expanduser("~/scripts/wikiget")):
+        if cand and os.access(cand, os.X_OK):
+            return cand
+    sys.exit("build_wikinames: wikiget not found (set WIKIGET=/path/to/wikiget)")
+
+
+def fetch_sitematrix():
+    wg = find_wikiget()
+    r = subprocess.run([wg, "-U", URL], capture_output=True, text=True, timeout=300)
+    if r.returncode != 0:
+        sys.exit("build_wikinames: wikiget exited %d: %s" % (r.returncode, r.stderr.strip()))
+    try:
+        sm = json.loads(r.stdout)["sitematrix"]
+    except (ValueError, KeyError) as e:
+        sys.exit("build_wikinames: unexpected wikiget output (%s): %.200s" % (e, r.stdout))
+    if not any(k.isdigit() for k in sm):
+        sys.exit("build_wikinames: sitematrix has no language entries; not writing")
+    return sm
+
+
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_OUT
-    req = urllib.request.Request(URL, headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        sm = json.load(r)["sitematrix"]
-    names = build(sm)
+    names = build(fetch_sitematrix())
     # one entry per line, sorted, so updates diff cleanly
     with open(out, "w", encoding="utf-8") as f:
         f.write("{\n" + ",\n".join(
