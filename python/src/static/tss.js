@@ -4,6 +4,18 @@
 (function () {
   "use strict";
   var TSS = window.TSS, I = TSS.i18n || {};
+  // wikinames.json (dbname -> "English Wikipedia") sits next to this script;
+  // built by scripts/build_wikinames.py. Loaded on first use.
+  var WIKINAMES_URL = (document.currentScript && document.currentScript.src || "")
+    .replace(/tss\.js(\?.*)?$/, "wikinames.json");
+  var wikiNames = null, wikiNamesP = null;
+  function loadWikiNames() {
+    if (!wikiNamesP) wikiNamesP = fetch(WIKINAMES_URL)
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .catch(function () { return {}; })
+      .then(function (m) { wikiNames = m; return m; });
+    return wikiNamesP;
+  }
   var nf = new Intl.NumberFormat(TSS.lang || "en");
 
   function t(key, fallback) {
@@ -56,7 +68,15 @@
   // offset = how many periods back from now (0 = current month/year). For day grain
   // it shifts months, for month grain it shifts years; year grain ignores it.
   var state = { house: "activity", group: null, metrics: [], grain: "year",
-                display: "grid", wiki: "", summary: false, offset: 0 };
+                display: "grid", wiki: "", summary: false, offset: 0,
+                // daily-heatmap questions (analysis.json "view":"daily_heatmap"):
+                // from/to (YYYY-MM-DD; "" = default last-N-days window), stacked bars,
+                // tab (total|<metric>|data), hsort (heatmap row order: "name", a day
+                // "YYYY-MM-DD", or "" = the last day with data), hdir
+                // (1 asc, -1 desc; default -1 = highest first), hall
+                // (show every wiki instead of the top N).
+                from: "", to: "", stacked: true, tab: "total",
+                hsort: "", hdir: -1, hall: false };
 
   // --- URL permalinks ------------------------------------------------------
   function readUrl() {
@@ -69,17 +89,36 @@
     if (p.get("wiki")) state.wiki = p.get("wiki");
     if (p.get("summary")) state.summary = p.get("summary") === "1";
     if (p.get("offset")) state.offset = parseInt(p.get("offset"), 10) || 0;
+    if (p.get("from")) state.from = p.get("from");
+    if (p.get("to")) state.to = p.get("to");
+    if (p.get("stacked")) state.stacked = p.get("stacked") !== "0";
+    if (p.get("tab")) state.tab = p.get("tab");
+    if (p.get("hsort")) state.hsort = p.get("hsort");
+    if (p.get("hdir")) state.hdir = p.get("hdir") === "-1" ? -1 : 1;
+    if (p.get("hall")) state.hall = p.get("hall") === "1";
   }
   function writeUrl() {
     var p = new URLSearchParams();
     p.set("house", state.house);
     if (state.group) p.set("group", state.group);
     if (state.metrics.length) p.set("metrics", state.metrics.join(","));
-    p.set("grain", state.grain);
-    p.set("display", state.display);
+    var cg = curGroup();
+    var dh = cg && cg.analysis && cg.analysis.view === "daily_heatmap";
+    // daily-heatmap questions have their own date range and no display choice,
+    // so the shared grain/display aren't part of their URL
+    if (!dh) { p.set("grain", state.grain); p.set("display", state.display); }
     if (state.wiki) p.set("wiki", state.wiki);
     if (state.summary) p.set("summary", "1");
     if (state.offset) p.set("offset", state.offset);
+    if (dh) {
+      if (state.from) p.set("from", state.from);
+      if (state.to) p.set("to", state.to);
+      if (!state.stacked) p.set("stacked", "0");
+      if (state.tab !== "total") p.set("tab", state.tab);
+      if (state.hsort) p.set("hsort", state.hsort);
+      if (state.hdir !== -1) p.set("hdir", "1");
+      if (state.hall) p.set("hall", "1");
+    }
     if (TSS.lang && TSS.lang !== "en") p.set("lang", TSS.lang);
     history.replaceState(null, "", location.pathname + "?" + p.toString());
   }
@@ -142,6 +181,8 @@
     f.appendChild(field(state.house === "analysis" ? "ui.question" : "ui.source", dsel));
 
     if (state.house === "analysis") {        // analysis: just pick a question + Go
+      var aq = curGroup() && curGroup().analysis;
+      if (aq && aq.view === "daily_heatmap") renderDailyControls(f, aq);
       f.appendChild(el("button", { "class": "go", on: { click: run } }, t("ui.go")));
       return;
     }
@@ -273,7 +314,9 @@
     if (!grp) { status.textContent = ""; return; }
     if (grp.house === "analysis") {          // curated cross-dataset question
       status.textContent = t("ui.loading");
-      renderAnalysis(result, grp.analysis, status);
+      if (grp.analysis && grp.analysis.view === "daily_heatmap")
+        renderDailyHeatmap(result, grp.analysis, status);
+      else renderAnalysis(result, grp.analysis, status);
       return;
     }
     if (!state.metrics.length) { status.textContent = ""; return; }
@@ -353,10 +396,11 @@
       if (ob) ob.remove();
     }
     var isGauge = g.value_type === "gauge";
-    var filtering = !!state.wiki;
+    // _nofilter: a grid built by an Analysis card, which has no wiki filter of its own
+    var filtering = !g._nofilter && !!state.wiki;
     var rows = filtering
       ? g.rows.filter(function (r) { return wikiMatch(r.entity, state.wiki); })
-      : (state.summary ? [] : g.rows);
+      : ((state.summary && !g._nofilter) ? [] : g.rows);
 
     if (filtering && rows.length === 0) {
       host.appendChild(el("div", { "class": "muted", text: t("ui.no_wiki_match") + " " + state.wiki }));
@@ -740,6 +784,549 @@
       for (var ty in tby) { tall += tby[ty]; tany = true; }
       return { cur: tby[cur] != null ? tby[cur] : null, all: tany ? tall : null };
     }).catch(function (e) { status.textContent = "" + e; return {}; });
+  }
+
+  // --- Analysis: daily stacked bars joined to a wiki x day heatmap ------------
+  // A question with "view":"daily_heatmap" (analysis.json). One source's flow
+  // metrics, day grain, from /grid (one call per metric): the combined `all` row
+  // drives the bars, the per-wiki rows drive the heatmap. Bars and heatmap share
+  // one CSS grid column template, so every heatmap column sits exactly under its
+  // bar at any width. Metric colours go dark -> light in the question's metric
+  // order (no source-specific code here).
+  var DH_SHADES = ["#0b5cbf", "#3a8ee6", "#7cb3ef", "#bcd7f6", "#08306b", "#9ecae1"];
+  // Heat ramp (fraction of the log scale -> colour). Mid blue sits at 0.75
+  // (1,000 on a 0-10,000 scale) so typical wiki-days stay light.
+  var DH_HEAT = [[0, [232, 241, 252]], [0.45, [170, 204, 240]], [0.75, [74, 144, 226]], [1, [8, 48, 107]]];
+
+  function isoDay(d) { return d.toISOString().slice(0, 10); }
+  function addDays(iso, n) {
+    var d = new Date(iso + "T00:00:00Z");
+    d.setUTCDate(d.getUTCDate() + n);
+    return isoDay(d);
+  }
+  function dayCount(a, b) {                // inclusive number of days a..b
+    return Math.round((Date.parse(b + "T00:00:00Z") - Date.parse(a + "T00:00:00Z")) / 864e5) + 1;
+  }
+  function validDay(s) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(s || "") && !isNaN(Date.parse(s + "T00:00:00Z"));
+  }
+  function dhShade(q, slug) { return DH_SHADES[q.metrics.indexOf(slug) % DH_SHADES.length]; }
+  function dhMetrics(q) {                  // every link type, in question order
+    return q.metrics.slice();
+  }
+  // The window shown: default = the last N complete days (computed, never
+  // hard-coded); never past today; From after To is swapped; longer than
+  // max_days keeps the max_days ending on To (capped=true -> a notice).
+  function dhRange(q) {
+    var today = isoDay(new Date());
+    var defTo = addDays(today, -1);
+    var to = validDay(state.to) ? state.to : defTo;
+    if (to > today) to = today;
+    var from = validDay(state.from) ? state.from : addDays(to, -((q.default_days || 30) - 1));
+    if (from > to) { var x = from; from = to; to = x; }
+    var max = q.max_days || 90, capped = false;
+    if (dayCount(from, to) > max) { from = addDays(to, -(max - 1)); capped = true; }
+    return { from: from, to: to, capped: capped, max: max };
+  }
+  function dhDayLabel(d) {
+    return new Date(d + "T00:00:00Z").toLocaleDateString(TSS.lang || "en",
+      { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC" });
+  }
+  // Tooltip date, e.g. "Nov 05, 2026".
+  function dhTipDay(d) {
+    return new Date(d + "T00:00:00Z").toLocaleDateString(TSS.lang || "en",
+      { year: "numeric", month: "short", day: "2-digit", timeZone: "UTC" });
+  }
+  // One shared tooltip for the Link Edits card, in two styles:
+  //  - data (bars, heatmap cells): a light card of label/value rows;
+  //  - info (sort row, tabs, controls, buttons): a line of light text on dark.
+  // Shown after a short delay (the native title tooltip waits ~1 s).
+  // getRows(target) returns the rows for the element under the pointer, or null.
+  // Moving between elements while the card is up updates it at once.
+  var dhTipEl = null, dhTipTimer = null, dhTipKey = null;
+  function dhTipHide() {
+    clearTimeout(dhTipTimer); dhTipKey = null;
+    if (dhTipEl) dhTipEl.style.display = "none";
+  }
+  window.addEventListener("scroll", dhTipHide, { passive: true });
+  function dhTipBind(node, getRows, delay, info) {
+    function place(ev) {
+      var r = dhTipEl.getBoundingClientRect(), pad = 14;
+      var x = ev.clientX + pad, y = ev.clientY + pad;
+      if (x + r.width > window.innerWidth - 8) x = ev.clientX - pad - r.width;
+      if (y + r.height > window.innerHeight - 8) y = ev.clientY - pad - r.height;
+      dhTipEl.style.left = Math.max(8, x) + "px";
+      dhTipEl.style.top = Math.max(8, y) + "px";
+    }
+    function show(rows, ev) {
+      if (!dhTipEl) { dhTipEl = el("div", { "class": "dhtip", role: "tooltip" }); document.body.appendChild(dhTipEl); }
+      dhTipEl.textContent = "";
+      dhTipEl.className = "dhtip" + (info ? " info" : "");
+      rows.forEach(function (rw) {
+        if (rw.length === 1) { dhTipEl.appendChild(el("span", { "class": "h", text: rw[0] })); return; }
+        dhTipEl.appendChild(el("span", { "class": "k", text: rw[0] }));
+        dhTipEl.appendChild(el("span", { "class": "v", text: rw[1] }));
+      });
+      dhTipEl.style.display = "grid";
+      place(ev);
+    }
+    node.addEventListener("mousemove", function (ev) {
+      if (ev.dhTipDone) return;            // an inner element's tooltip already handled it
+      var rows = getRows(ev.target);
+      if (!rows) { dhTipHide(); return; }
+      ev.dhTipDone = true;
+      var key = rows.map(function (rw) { return rw.join("\u0001"); }).join("\u0002");
+      var up = dhTipEl && dhTipEl.style.display === "grid";
+      if (key === dhTipKey) { if (up) place(ev); return; }
+      dhTipKey = key; clearTimeout(dhTipTimer);
+      if (up) show(rows, ev);
+      else dhTipTimer = setTimeout(function () { show(rows, ev); }, delay || 80);
+    });
+    node.addEventListener("mouseleave", dhTipHide);
+  }
+  // Informational hint (one line of text) on a control; text may be a function.
+  function dhHint(node, text) {
+    dhTipBind(node, function () {
+      var s = typeof text === "function" ? text() : text;
+      return s ? [[s]] : null;
+    }, 200, true);
+    return node;
+  }
+  // A small copy-to-clipboard icon button; getText() builds the text at click time.
+  var DH_COPY_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true">' +
+    '<rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5"/></svg>';
+  var DH_OK_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5"/></svg>';
+  function dhCopyBtn(getText, tipKey) {
+    var done = false, tip = t(tipKey) + "\n" + t("ui.dh.copy_how");
+    var b = el("button", { type: "button", "class": "dhcopy", "aria-label": t(tipKey), html: DH_COPY_SVG });
+    function ok() {
+      done = true; b.innerHTML = DH_OK_SVG; b.classList.add("ok"); dhTipHide();
+      setTimeout(function () { done = false; b.innerHTML = DH_COPY_SVG; b.classList.remove("ok"); }, 1500);
+    }
+    b.addEventListener("click", function () {
+      var text = getText();
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(ok, function () { fallback(text); });
+      } else fallback(text);
+    });
+    function fallback(text) {
+      var ta = el("textarea", { style: "position:fixed;top:-1000px;opacity:0" });
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      try { if (document.execCommand("copy")) ok(); } catch (e) { /* nothing to copy into */ }
+      ta.remove();
+    }
+    return dhHint(b, function () { return done ? t("ui.dh.copied") : tip; });
+  }
+  function dhTsv(rows) {
+    return rows.map(function (r) {
+      return r.map(function (v) { return v == null ? "" : String(v).replace(/[\t\n]/g, " "); }).join("\t");
+    }).join("\n") + "\n";
+  }
+  function niceStep(max, target) {
+    var raw = max / target, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+  }
+  function heatColor(v, top) {             // log scale 0..top onto DH_HEAT
+    var f = Math.min(1, Math.log10(v + 1) / Math.log10(top + 1)), i = 1;
+    while (i < DH_HEAT.length - 1 && f > DH_HEAT[i][0]) i++;
+    var a = DH_HEAT[i - 1], b = DH_HEAT[i], k = (f - a[0]) / (b[0] - a[0]);
+    return "rgb(" + [0, 1, 2].map(function (j) {
+      return Math.round(a[1][j] + (b[1][j] - a[1][j]) * k);
+    }).join(",") + ")";
+  }
+
+  function renderDailyControls(f, q) {
+    var rg = dhRange(q), today = isoDay(new Date());
+    // Editing either date pins BOTH to what the inputs show, so the range is
+    // exactly From..To (an unpinned From would otherwise follow To back N days),
+    // and the Last N days preset is no longer the active choice.
+    var inputs = {};
+    function dateInput(val, key) {
+      var inp = el("input", { type: "date", value: val, max: today });
+      inp.addEventListener("change", function () {
+        state.from = inputs.from.value || rg.from;
+        state.to = inputs.to.value || rg.to;
+        lastN.classList.remove("on");
+      });
+      inputs[key] = inp;
+      return inp;
+    }
+    var isDefault = !state.from && !state.to;
+    var lastN = el("button", { type: "button", "class": "preset" + (isDefault ? " on" : ""),
+      on: { click: function () { state.from = ""; state.to = ""; renderControls(); run(); } } },
+      t("ui.dh.lastn").replace("%d", q.default_days || 30));
+    // DATE RANGE, not PERIOD: this view is always daily and doesn't touch the
+    // shared Daily/Monthly/Yearly grain used by the activity and inventory pages
+    f.appendChild(field("ui.dh.daterange", el("div", { "class": "dhperiod" },
+      el("span", { "class": "dhrange" },
+        el("span", { "class": "muted", text: t("ui.dh.from") }), dateInput(rg.from, "from"),
+        el("span", { "class": "muted", text: t("ui.dh.to") }), dateInput(rg.to, "to"),
+        lastN))));
+
+    f.appendChild(field("ui.wiki", el("em", { "class": "allwikis", text: t("ui.dh.all_wikis") })));
+
+    // Stacking only means something on the Total tab (one segment per link
+    // type); a single-type tab has one series, so the box greys out there.
+    var stk = el("input", { type: "checkbox", id: "dhstacked" });
+    stk.checked = state.stacked;
+    if (state.tab !== "total" && state.tab !== "data") stk.disabled = true;
+    stk.addEventListener("change", function () { state.stacked = stk.checked; });
+    f.appendChild(field("ui.display", el("span", { "class": "radios" },
+      // one chart type only, so a plain label instead of a lone radio button
+      el("em", { "class": "dhkind", text: t("ui.dh.bar") }),
+      dhHint(el("span", { "class": "chk" }, stk,
+        el("label", { "for": "dhstacked", text: t("ui.dh.stacked") })),
+        t(stk.disabled ? "ui.dh.tip.stacked_off" : "ui.dh.tip.stacked")))));
+
+  }
+
+  function renderDailyHeatmap(result, q, status) {
+    var rg = dhRange(q), mets = dhMetrics(q);
+    var days = [], pos = {};
+    for (var d = rg.from; d <= rg.to; d = addDays(d, 1)) { pos[d] = days.length; days.push(d); }
+    var qs = "&grain=day&from=" + rg.from + "&to=" + rg.to;
+    Promise.all(mets.map(function (m) {
+      return api("/grid?source=" + encodeURIComponent(q.source) +
+                 "&metric=" + encodeURIComponent(m) + qs);
+    })).then(function (grids) {
+      status.textContent = "";
+      // /grid OMITS days with no data, so put every metric on the full calendar:
+      // a missing day stays null (a gap), never 0.
+      var M = {};
+      grids.forEach(function (g, gi) {
+        var idx = g.buckets.map(function (b) { return pos[b.slice(0, 10)]; });
+        function align(vals) {
+          var out = days.map(function () { return null; });
+          (vals || []).forEach(function (v, i) {
+            if (idx[i] != null && v != null) out[idx[i]] = v;
+          });
+          return out;
+        }
+        var rows = {};
+        g.rows.forEach(function (r) { rows[r.entity] = align(r.values); });
+        M[mets[gi]] = { all: align(g.all), rows: rows };
+      });
+      function sumOf(arrays) {             // per day; null only if every input is null
+        return days.map(function (_d, i) {
+          var s = null;
+          arrays.forEach(function (a) { if (a && a[i] != null) s = (s || 0) + a[i]; });
+          return s;
+        });
+      }
+      var block = el("div", { "class": "block dh" });
+      result.appendChild(block);
+
+      // Redraw in place: sorting, tabs and Show all rebuild the card, which would
+      // briefly empty it and let the page jump. Hold its height and the scroll
+      // position while rebuilding, then let the height follow the new content.
+      loadWikiNames();
+      function draw() {
+        var sx = window.scrollX, sy = window.scrollY;
+        dhTipHide();
+        block.style.minHeight = block.offsetHeight + "px";
+        drawCard();
+        block.style.minHeight = "";
+        window.scrollTo(sx, sy);
+      }
+      function drawCard() {
+        if (state.tab !== "total" && state.tab !== "data" && mets.indexOf(state.tab) < 0)
+          state.tab = "total";
+        writeUrl();
+        block.innerHTML = "";
+        block.appendChild(el("h2", {}, el("span", { text: t(q.title, t(q.q, q.id)) })));
+        var note = t(q.note, "");
+        if (note) block.appendChild(el("div", { "class": "caption", html: note }));
+        if (rg.capped)
+          block.appendChild(el("div", { "class": "caveat",
+            text: t("ui.dh.capped").replace(/%d/g, rg.max) }));
+
+        // tabs: Total, one per link type, Data
+        var tabs = el("div", { "class": "dhtabs" });
+        [{ v: "total", label: t("ui.dh.tab.total") }]
+          .concat(mets.map(function (m) { return { v: m, label: metLabel(q.source, { slug: m }) }; }))
+          .concat([{ v: "data", label: t("ui.dh.tab.data") }])
+          .forEach(function (o) {
+            tabs.appendChild(dhHint(el("button", { type: "button",
+              "class": "dhtab" + (state.tab === o.v ? " on" : ""),
+              on: { click: function () {
+                state.tab = o.v; renderControls(); draw();
+              } } }, o.label),
+              o.v === "total" || o.v === "data" ? t("ui.dh.tip." + o.v)
+                : t("ui.dh.tip.metric." + o.v, t("ui.dh.tip.metric").replace("%s", o.label))));
+          });
+        block.appendChild(tabs);
+
+        // what's on screen: Total = every link type; a link-type tab = just that one
+        var shown = (state.tab === "total" || state.tab === "data") ? mets : [state.tab];
+        var ents = {};
+        shown.forEach(function (m) { Object.keys(M[m].rows).forEach(function (e) { ents[e] = 1; }); });
+        var heat = Object.keys(ents).map(function (e) {
+          return { entity: e, values: sumOf(shown.map(function (m) { return M[m].rows[e]; })) };
+        });
+        if (state.tab === "data") { drawData(heat); return; }
+        drawChart(shown, heat);
+      }
+
+      // --- the joined bar chart + heatmap ---
+      function drawChart(shown, heat) {
+        var stacked = state.tab === "total" && state.stacked && shown.length > 1;
+        // bar layers, bottom -> top: the lightest table at the bottom, so the
+        // darkest (first in the question) sits on top, as in the design.
+        var layers = stacked
+          ? shown.slice().reverse().map(function (m) {
+              return { label: metLabel(q.source, { slug: m }), color: dhShade(q, m), vals: M[m].all };
+            })
+          : [{ label: state.tab === "total" ? t("ui.dh.tab.total") : metLabel(q.source, { slug: shown[0] }),
+               color: state.tab === "total" ? DH_SHADES[0] : dhShade(q, shown[0]),
+               vals: sumOf(shown.map(function (m) { return M[m].all; })) }];
+        var totals = sumOf(layers.map(function (l) { return l.vals; }));
+
+        // legend (what the bar colours mean)
+        var leg = el("div", { "class": "dhlegend" },
+          el("span", { "class": "muted", text: t("ui.dh.legend") }));
+        layers.slice().reverse().forEach(function (l) {
+          leg.appendChild(el("span", { "class": "sw" },
+            el("i", { style: "background:" + l.color }), l.label));
+        });
+        block.appendChild(leg);
+
+        var n = days.length;
+        var cols = "var(--dhlab) repeat(" + n + ", minmax(0, 1fr))";
+        function row(cls) {
+          var r = el("div", { "class": "dhrow " + cls });
+          r.style.gridTemplateColumns = cols;
+          return r;
+        }
+        var wrap = el("div", { "class": "dhwrap" });
+        var main = el("div", { "class": "dhmain" });
+        wrap.appendChild(main);
+        block.appendChild(wrap);
+
+        // 1. angled date labels ABOVE the bars, thinned to every k-th day when
+        // columns are too narrow for each to have its own (~16px at 45°).
+        var labW = parseFloat(getComputedStyle(block).getPropertyValue("--dhlab")) || 130;
+        var colW = ((main.clientWidth || 800) - labW) / n;
+        var every = Math.max(1, Math.ceil(16 / Math.max(colW, 1)));
+        var dr = row("dhdates");
+        dr.appendChild(el("div", {}));
+        days.forEach(function (dd, i) {
+          dr.appendChild(el("div", { "class": "dhdate" },
+            (i % every === 0) ? el("span", { text: dhDayLabel(dd) }) : null));
+        });
+        main.appendChild(dr);
+
+        // 2. bars, y axis in the label column, gridlines behind
+        var max = 0;
+        totals.forEach(function (v) { if (v != null && v > max) max = v; });
+        var step = max > 0 ? niceStep(max, 4) : 1, top = max > 0 ? Math.ceil(max / step) * step : 1;
+        var br = row("dhbars");
+        var axis = el("div", { "class": "dhaxis" });
+        var grid = el("div", { "class": "dhgridlines" });
+        grid.style.gridColumn = "2 / -1";
+        for (var v = 0; v <= top + step / 2; v += step) {
+          var pct = (v / top * 100) + "%";
+          axis.appendChild(el("span", { style: "bottom:" + pct, text: abbrev(v) }));
+          grid.appendChild(el("i", { style: "bottom:" + pct }));
+        }
+        br.appendChild(axis);
+        br.appendChild(grid);
+        days.forEach(function (dd, i) {
+          var bar = el("div", { "class": "dhbar" });
+          bar.style.gridColumn = String(i + 2);
+          layers.forEach(function (l) {      // bottom -> top
+            var val = l.vals[i];
+            if (val != null && val > 0) bar.appendChild(el("i", { style: "height:" +
+              (val / top * 100) + "%;background:" + l.color }));
+          });
+          // Tooltip rows: Day, the bar's total, then each link type in legend
+          // order (on the Total tab, stacked or not).
+          var tip = [[t("ui.dh.day"), dhTipDay(dd)],
+                     [state.tab === "total" ? t("ui.dh.tab.total") : layers[0].label,
+                      totals[i] == null ? t("ui.no_data") : fmt(totals[i])]];
+          if (state.tab === "total" && shown.length > 1) shown.forEach(function (m) {
+            var v = M[m].all[i];
+            tip.push([metLabel(q.source, { slug: m }), v == null ? "·" : fmt(v)]);
+          });
+          dhTipBind(bar, function () { return tip; });
+          br.appendChild(bar);
+        });
+        main.appendChild(br);
+
+        // 3. the Heatmap Sort row: Wiki (by name) + one cell per day
+        // Default ("" or a day outside the range): the last day shown that has
+        // data (yesterday may not be uploaded yet), highest first.
+        var lastData = n - 1;
+        while (lastData > 0 && totals[lastData] == null) lastData--;
+        var sk = state.hsort || days[lastData];
+        var col = (sk === "name") ? null : pos[sk];
+        if (sk !== "name" && col == null) {
+          state.hsort = ""; state.hdir = -1; sk = days[lastData]; col = lastData;
+        }
+        var byName = col == null;
+        var sr = row("dhsort");
+        sr.appendChild(dhHint(el("button", { type: "button",
+          "class": "dhname" + (byName ? " on" : ""),
+          on: { click: function () {
+            state.hdir = byName ? -state.hdir : 1;
+            state.hsort = "name"; draw();
+          } } }, t("ui.site") + (byName ? (state.hdir === 1 ? " ▲" : " ▼") : "")),
+          byName && state.hdir === 1 ? t("ui.dh.tip.name_za") : t("ui.dh.tip.name_az")));
+        days.forEach(function (dd, i) {
+          var on = col === i;
+          sr.appendChild(dhHint(el("button", { type: "button", "class": "dhsortcell" + (on ? " on" : ""),
+            on: { click: function () {
+              state.hdir = on ? -state.hdir : -1;
+              state.hsort = dd; draw();
+            } } }, on ? (state.hdir === -1 ? "▼" : "▲") : ""),
+            t(on && state.hdir === -1 ? "ui.dh.tip.day_asc" : "ui.dh.tip.day_desc").replace("%s", dhTipDay(dd))));
+        });
+        main.appendChild(sr);
+
+        // 4. heatmap rows. Which wikis: on a day sort, the top N that day; on the
+        // name sort, the N most active over the whole window. Then ordered by
+        // the active sort.
+        var N = q.top_n || 25;
+        function key(r) { return col == null ? rowTotal(r.values) : r.values[col]; }
+        var pick = heat.slice().sort(function (a, b) {
+          var av = key(a), bv = key(b);
+          return ((bv == null ? -1 : bv) - (av == null ? -1 : av)) || (a.entity < b.entity ? -1 : 1);
+        });
+        var limited = !state.hall && pick.length > N;
+        var rows = limited ? pick.slice(0, N) : pick;
+        rows.sort(col == null
+          ? function (a, b) { return (a.entity < b.entity ? -1 : 1) * state.hdir; }
+          : function (a, b) {
+              var av = a.values[col], bv = b.values[col];
+              av = av == null ? -Infinity : av; bv = bv == null ? -Infinity : bv;
+              return ((av - bv) * state.hdir) || (a.entity < b.entity ? -1 : 1);
+            });
+        var hmax = 0;
+        heat.forEach(function (r) { r.values.forEach(function (x) { if (x != null && x > hmax) hmax = x; }); });
+        // Colour scale top: the question's heat_max (values at or above it are the
+        // darkest colour), else the next power of ten above the busiest wiki-day.
+        var htop = q.heat_max > 0 ? q.heat_max
+                 : Math.pow(10, Math.max(1, Math.ceil(Math.log10(hmax + 1))));
+        var hclip = hmax >= htop;
+        var hm = el("div", { "class": "dhheat" });
+        rows.forEach(function (r) {
+          var hr = row("dhhrow");
+          hr.appendChild(dhHint(el("div", { "class": "dhwiki", text: r.entity }), function () {
+            return (wikiNames && wikiNames[r.entity]) || r.entity;   // full name; code if unknown
+          }));
+          r.values.forEach(function (x, i) {
+            hr.appendChild(el("div", { "class": "dhcell", "data-e": r.entity, "data-i": i,
+              style: x == null ? null : "background:" + heatColor(x, htop) }));
+          });
+          hm.appendChild(hr);
+        });
+        // Cell tooltip: Wiki, Day, the cell's value, then (Total tab) each link type.
+        var byEnt = {};
+        heat.forEach(function (r) { byEnt[r.entity] = r.values; });
+        dhTipBind(hm, function (tg) {
+          var c = tg.closest && tg.closest(".dhcell");
+          if (!c) return null;
+          var e = c.getAttribute("data-e"), i = +c.getAttribute("data-i"), x = byEnt[e][i];
+          var tip = [[t("ui.site"), e], [t("ui.dh.day"), dhTipDay(days[i])],
+                     [state.tab === "total" ? t("ui.dh.tab.total") : layers[0].label,
+                      x == null ? t("ui.no_data") : fmt(x)]];
+          if (state.tab === "total" && shown.length > 1) shown.forEach(function (m) {
+            var v = M[m].rows[e] ? M[m].rows[e][i] : null;
+            tip.push([metLabel(q.source, { slug: m }), v == null ? "·" : fmt(v)]);
+          });
+          return tip;
+        });
+        main.appendChild(hm);
+        if (pick.length > N) {
+          main.appendChild(el("div", { "class": "dhmore" },
+            el("button", { type: "button", "class": "expand", on: { click: function () {
+              state.hall = !state.hall; draw();
+            } } }, state.hall ? t("ui.dh.show_top").replace("%d", N)
+                              : t("ui.dh.show_all").replace("%d", fmt(pick.length)))));
+        }
+
+        // colour legend for the heatmap (log scale), to the right
+        var lg = el("div", { "class": "dhscale" },
+          el("div", { "class": "dhscaletitle", text: layers.length > 1 || state.tab === "total"
+            ? t("ui.dh.tab.total") : layers[0].label }));
+        var bar2 = el("div", { "class": "dhscalebar" });
+        bar2.style.background = "linear-gradient(to top," + [0, 0.1, 0.2, 0.3, 0.45, 0.6, 0.75, 0.875, 1].map(function (f) {
+          return heatColor(Math.pow(htop + 1, f) - 1, htop) + " " + (f * 100) + "%";
+        }).join(",") + ")";
+        for (var p10 = 1; p10 <= htop * 1.0001; p10 *= 10) {
+          [p10 === 1 ? 0 : p10].forEach(function (tv) {
+            bar2.appendChild(el("span", { style: "bottom:" + (Math.log10(tv + 1) / Math.log10(htop + 1) * 100) + "%",
+              text: fmt(tv) + (hclip && tv >= htop ? "+" : "") }));
+          });
+        }
+        lg.appendChild(bar2);
+        wrap.appendChild(lg);
+      }
+
+      // --- Data tab: daily totals (day x table) + the heatmap numbers ---
+      function drawData(heat) {
+        var tot = sumOf(mets.map(function (m) { return M[m].all; }));
+        block.appendChild(el("h3", {}, el("span", { text: t("ui.dh.daily_totals") }),
+          dhCopyBtn(function () {        // same rows as the table, newest first; ISO dates, raw numbers
+            var out = [[t("ui.dh.day"), t("ui.total")].concat(mets.map(function (m) {
+              return metLabel(q.source, { slug: m }); }))];
+            for (var j = days.length - 1; j >= 0; j--)
+              out.push([days[j], tot[j]].concat(mets.map(function (m) { return M[m].all[j]; })));
+            return dhTsv(out);
+          }, "ui.dh.copy_totals")));
+        var table = el("table", { "class": "grid" });
+        var hr = el("tr");
+        hr.appendChild(el("th", { "class": "site", text: t("ui.dh.day") }));
+        hr.appendChild(el("th", { "class": "num total", text: t("ui.total") }));
+        mets.forEach(function (m) {
+          hr.appendChild(el("th", { "class": "num", text: metLabel(q.source, { slug: m }) }));
+        });
+        table.appendChild(el("thead", {}, hr));
+        var tb = el("tbody");
+        for (var i = days.length - 1; i >= 0; i--) {         // newest first
+          var tr = el("tr");
+          tr.appendChild(el("th", { "class": "site", text: dhDayLabel(days[i]) }));
+          tr.appendChild(el("td", { "class": "num total" }, fmt(tot[i])));
+          mets.forEach(function (m) { tr.appendChild(cell(M[m].all[i])); });
+          tb.appendChild(tr);
+        }
+        table.appendChild(tb);
+        block.appendChild(el("div", { "class": "tablewrap" }, table));
+
+        var hg = {
+          _nofilter: true, grain: "day", value_type: "count", metric: "",
+          buckets: days, all: tot,
+          rows: heat.sort(function (a, b) { return a.entity < b.entity ? -1 : 1; })
+        };
+        // Copies every wiki (not just the rows shown) in long form, one line per
+        // wiki per day: Wiki, Timestamp, then each link type. Wikis A->Z,
+        // days newest first; a day with no data has empty values.
+        var head = el("h3", {}, el("span", { text: t("ui.dh.heatmap_data") }),
+          dhCopyBtn(function () {
+            var out = [[t("ui.site"), t("ui.dh.col.ts")].concat(mets.map(function (m) {
+              return t("ui.dh.col." + m, metLabel(q.source, { slug: m }).replace(/\s+/g, "")); }))];
+            heat.map(function (r) { return r.entity; }).sort().forEach(function (e) {
+              for (var j = days.length - 1; j >= 0; j--)
+                out.push([e, days[j]].concat(mets.map(function (m) {
+                  return M[m].rows[e] ? M[m].rows[e][j] : null; })));
+            });
+            return dhTsv(out);
+          }, "ui.dh.copy_heat"));
+        block.appendChild(head);
+        var host = el("div", {});
+        block.appendChild(host);
+        renderGrid(host, hg, head);
+      }
+
+      draw();
+      // Redraw on resize so the date-label thinning follows the column width
+      // (the grid itself is responsive). Drops itself once this card is gone.
+      var rt = null;
+      function onResize() {
+        if (!document.body.contains(block)) { window.removeEventListener("resize", onResize); return; }
+        clearTimeout(rt); rt = setTimeout(draw, 150);
+      }
+      window.addEventListener("resize", onResize);
+    }).catch(function (e) { status.textContent = "" + e; });
   }
 
   function init() {

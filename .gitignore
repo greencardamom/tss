@@ -9,3 +9,6 @@ python/venv/
 
 # Editor
 *.swp
+
+# macOS
+.DS_Store
