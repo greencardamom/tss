@@ -21,6 +21,7 @@
 </head>
 <body>
   <header id="masthead">
+    <a id="devlink" href="/api{{ '' if lang == 'en' else '?lang=' ~ lang }}">{{ catalog.get('ui.devapi', 'Developer API') }}</a>
     <h1 id="title"></h1>
     <div id="subtitle" class="muted"></div>
     <div id="langbar"></div>

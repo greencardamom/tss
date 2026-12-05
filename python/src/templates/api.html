@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+{# Developer API page. Structure comes from web.py _ENDPOINTS; all text from the
+   message catalog (api.* keys). static/api.js fills the "Try it" links and the
+   Sources and metrics section from /api/v1/catalog, so both stay current. #}
+{% set c = catalog %}
+{% set q = '' if lang == 'en' else '?lang=' ~ lang %}
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ c.get('api.title', 'Developer API') }} — {{ c.get('ui.title', 'Tarb Stats Server') }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='tss.css') }}">
+  <script>
+    window.TSS = { apiBase: "/api/v1", lang: {{ lang|tojson }}, i18n: {{ catalog|tojson }} };
+  </script>
+</head>
+<body class="apipage">
+  <header id="masthead">
+    <a id="devlink" href="/{{ q }}">{{ c.get('ui.dashboard', 'Dashboard') }}</a>
+    <h1>{{ c.get('ui.title', 'Tarb Stats Server') }}</h1>
+    <div id="subtitle" class="muted">{{ c.get('ui.subtitle', '') }}</div>
+  </header>
+
+  <main>
+    <h2>{{ c.get('api.title', 'Developer API') }}</h2>
+    <p>{{ c.get('api.intro', '')|safe }}</p>
+    <p class="apibase"><code>https://tss.toolforge.org/api/v1</code></p>
+
+    <h3>{{ c.get('api.concepts.h', 'Concepts') }}</h3>
+    <ul class="apiconcepts">
+      {% for k in ['source', 'metric', 'entity', 'grain', 'types', 'nodata', 'dates'] %}
+      <li>{{ c.get('api.concepts.' ~ k, '')|safe }}</li>
+      {% endfor %}
+    </ul>
+
+    <h3>{{ c.get('api.read.h', 'Read endpoints') }}</h3>
+    <p class="muted">{{ c.get('api.read.note', '')|safe }}</p>
+    {% for ep in endpoints %}
+    <section class="apiep" id="ep-{{ ep.id }}">
+      <div class="apisig"><span class="apiverb">GET</span> <code>/api/v1{{ ep.path }}</code></div>
+      <p>{{ c.get('api.ep.' ~ ep.id, '')|safe }}</p>
+      {% if ep.params %}
+      <table class="grid apiparams">
+        <thead><tr>
+          <th>{{ c.get('api.col.param', 'Parameter') }}</th>
+          <th>{{ c.get('api.col.required', 'Required') }}</th>
+          <th>{{ c.get('api.col.default', 'Default') }}</th>
+          <th>{{ c.get('api.col.desc', 'Description') }}</th>
+        </tr></thead>
+        <tbody>
+        {% for name, req, dflt in ep.params %}
+          <tr>
+            <td><code>{{ name }}</code></td>
+            <td>{{ c.get('api.yes', 'yes') if req else '' }}</td>
+            <td>{% if dflt %}<code>{{ dflt }}</code>{% endif %}</td>
+            <td>{{ c.get('api.p.' ~ name, '')|safe }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+      <div class="apitry">{{ c.get('api.try', 'Try it') }}:
+        <a class="apiex" data-tpl="{{ ep.example }}" href="/api/v1{{ ep.example }}" target="_blank" rel="noopener">/api/v1{{ ep.example }}</a>
+      </div>
+    </section>
+    {% endfor %}
+
+    <h3>{{ c.get('api.write.h', 'Writing data') }}</h3>
+    <p>{{ c.get('api.write', '')|safe }}</p>
+
+    <h3>{{ c.get('api.sources.h', 'Sources and metrics') }}</h3>
+    <p class="muted">{{ c.get('api.sources.note', '')|safe }}</p>
+    <div id="apisources" class="muted">{{ c.get('ui.loading', 'Loading…') }}</div>
+  </main>
+
+  <script src="{{ url_for('static', filename='api.js') }}"></script>
+</body>
+</html>
