@@ -18,6 +18,8 @@ Sources are named after the API/service the data comes from:
   reactive vs proactive archives), computed from medic's logs (2015→).
 - **arcstat** — archive-URL *inventory* per-site (~66 largest) monthly (2019→).
 - **numberofurl** — archive-URL *inventory* across **all** Wikimedia wikis (~850) monthly since (Oct 2025→).
+- **iabotdb_dumps** — "Internet Archive Bot DB stats": point-in-time levels of the IABot URL
+  database (URLs by status, archive URLs by provider) from its dumps, about every 45 days (2017→).
 
 ---
 
@@ -41,7 +43,7 @@ The repo root is checked out as `~/www` on Toolforge (so the app lands at
 ```
 sql/
   schema.sql              4 tables: source, metric, event (partitioned by year), rollup
-  seed.sql                registers eventstreams + booksup + iabotapi sources and their metrics
+  seed.sql                registers every source and its metrics (idempotent; apply on Toolforge)
 python/src/               (served by the webservice; DB scripts run as py3.11 jobs)
   app.py                  WSGI entry (exposes `app`)
   config.py               DB config (reads ~/replica.my.cnf; db name <dbuser>__tss)
@@ -75,6 +77,8 @@ loaders/                  (clients/adapters; stdlib only)
                           posts deferred + triggers gauge rebuild; dry-run
   pull_numberofurl.py     external-URL inventory (GAUGE) from the Commons .tab page:
                           revisions backfill + local datau.tab forward; dry-run
+  pull_iabotdb_dumps.py   IABot-DB dump stats (GAUGE, global) from rabbit's dumpstats TSVs
+                          over ssh: posts deferred + rebuild; dry-run, --hosts, --print-seed
   tss_wiki.py             MediaWiki API reads for loaders (WMF good citizen): policy
                           User-Agent + escalating maxlag (ported from bup's wiki.py)
 logs/                     cron/job logs on both hosts (gitignored; only .gitignore is tracked)
@@ -104,6 +108,8 @@ up over time. Most sources are **flows** (`sum`) — work done per period, addit
 (links added, pages edited). `arcstat` is a **gauge** (`last`) — an inventory *level*
 ("as of date D, site X holds N links"), so across time the rollup keeps the **last**
 reading of the period, and the combined `_all` total **sums** each entity's last reading.
+A gauge source may also be **global** (events with no entity, like `iabotdb_dumps`): its
+entity-less events are one series in that sum, so it gets only the `_all` row.
 Only the set-based `rebuild_source` implements gauges (window functions); the live
 per-write `recompute()` is sum-only, so gauge sources load via `?rollup=defer` + rebuild.
 avg/max/min/counter aren't implemented yet (`rebuild_source` raises if it sees one).
@@ -147,9 +153,12 @@ Served at `/` (https://tss.toolforge.org/). A single page, **data-driven** entir
 from the read API — it reads nothing source-specific in code, so new sources/metrics
 appear automatically.
 
-- **Two houses**, derived from `value_type`: **Activity** (flow — work by tools/bots)
+- **Two data houses**, derived from `value_type`: **Activity** (flow — work by tools/bots)
   vs **Inventory** (gauge — URL state on the wikis). A source is Inventory if *all*
-  its metrics are gauges.
+  its metrics are gauges. A third house, **Analysis**, holds curated questions from
+  `analysis.json` (its `_doc` key documents the format): side-by-side series cards, the
+  `daily_heatmap` view (IABot Daily Insights) and the `share_bars` view (100% stacked bars
+  per year, e.g. "IABot DB stats").
 - **Control panel → Go → result below.** Pick house → source → tables (metrics,
   multi-select) → grain (D/M/Y) → display (grid | chart), plus a single-wiki filter and
   a "summary only" (combined `_all`) toggle.
@@ -272,6 +281,7 @@ for a full deployment. slater's crontab runs under tcsh, so redirects are `>>&`.
 | `50 3 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_medic_enwiki.py --since-days 60 >>& /home/greenc/repos/gh/tss/logs/medic_enwiki.log` | Compute enwiki-repair stats on rabbit for projects finished in the last 60 days + ingest newly-finished ones. |
 | `35 4 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_arcstat.py --local-file /home/greenc/toolforge/arcstat/db/master.db >>& /home/greenc/repos/gh/tss/logs/arcstat.log` | Daily: re-post arcstat inventory from master.db (deferred) + trigger gauge rebuild. Sites update on their own cron throughout the day, often 1+/day. |
 | `5 5 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_numberofurl.py >>& /home/greenc/repos/gh/tss/logs/numberofurl.log` | Daily check: load the new monthly Commons snapshot from the local `datau.tab` (no-op if that snapshot date is already loaded) + gauge rebuild. |
+| `30 9 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_iabotdb_dumps.py >>& /home/greenc/repos/gh/tss/logs/iabotdb_dumps.log` | Daily check: post any new IABot-DB dump stats TSV from rabbit (no-op until a new dump lands, about every 45 days) + gauge rebuild. Runs after rabbit's 06:50 `iabotdb_dumpstats` job. |
 
 ```cron
 # TSS uploader — drain new eventstreams rows to TSS, 5 min after each cron-run cycle
@@ -284,6 +294,8 @@ for a full deployment. slater's crontab runs under tcsh, so redirects are `>>&`.
 35 4 * * * /home/greenc/repos/gh/tss/loaders/pull_arcstat.py --local-file /home/greenc/toolforge/arcstat/db/master.db >>& /home/greenc/repos/gh/tss/logs/arcstat.log
 # numberofurl external-URL inventory (gauge) daily check (Commons .tab -> TSS)
 5 5 * * * /home/greenc/repos/gh/tss/loaders/pull_numberofurl.py >>& /home/greenc/repos/gh/tss/logs/numberofurl.log
+# iabotdb_dumps IABot-DB dump stats (gauge) daily check (rabbit dumpstats TSVs -> TSS)
+30 9 * * * /home/greenc/repos/gh/tss/loaders/pull_iabotdb_dumps.py >>& /home/greenc/repos/gh/tss/logs/iabotdb_dumps.log
 ```
 The uploader holds a PID lockfile so runs never overlap.
 
@@ -553,6 +565,52 @@ Ongoing: the daily acre cron runs `pull_numberofurl.py` (no flags) — reads the
 posts it (deferred) + triggers the gauge rebuild. So the daily run is a cheap no-op
 until the monthly file changes. Not freshness-monitored.
 
+### iabotdb_dumps (gauge, global, from IABot-DB dumps)
+
+Point-in-time levels of the **IABot URL database**. `impdump` (sheep cron) downloads a dump
+about every 45 days to `rabbit:~/sharedNFS/medic/metaimp/dat/imp<YYYYMMDD>{a,md}.dat.COMPLETE`:
+`a` = URLs with no archive URL, `md` = URLs with one. The two halves of a snapshot can land
+days apart. They are up to ~16 GB each (163 GB for the 22 dumps to 2026-11), so they are parsed **on rabbit** by WaybackMedic's
+`iabotdb_dumpstats.awk` (authored on sheep, reaches rabbit through fleetsync). Its driver,
+`iabotdb_dumpstats_cron.awk` (rabbit cron 06:50, one dump at a time, `nice 19`), reduces
+each new dump to a small TSV in `dat/dumpstats/` (counts per status, per archive host,
+per status x host). A dump that fails its checks gets a `.failed` marker and is not retried.
+This loader reads those TSVs over one `ssh rabbit` stream. No dump crosses the network.
+
+**Metrics (81, all `gauge`/`last`, no entity):**
+- `total_urls`, `noarch_urls` (the `a` dump), `arch_urls` (the `md` dump);
+- `noarch_<status>` and `arch_<status>` for the 7 statuses `alive dead dying unknown
+  paywalled permadead permalive`. The dumps say `blacklisted`/`whitelisted`; the loader
+  renames them to permadead/permalive, and the TSVs keep the raw words;
+- `arch_<provider>` for `wayback archivetoday archiveit webcite permacc ghostarchive wikiwix
+  other`, and `arch_<provider>_<status>` for each pair.
+
+Hosts are grouped into providers **in the loader** (`PROVIDERS`: exact or subdomain match;
+anything else is `other`), not in the parser. So splitting a provider out of `other` needs
+no re-parse: add it to `PROVIDERS`, regenerate the seed, update `groups.json`, re-send.
+`--hosts` shows which hosts currently land in `other`.
+
+**Dates:** each snapshot's date is its dump date. A date with only an `md` dump (2017-2018,
+2019-10) posts only the md metrics, so `total_urls`/`noarch_*` show a gap there, not a dip;
+`total_urls` is posted once both halves exist. Year grain shows the last dump of the year,
+so a short-lived value can hide at year grain: the 2018-05 wikiwix spike (1.44M) shows
+only at month grain.
+
+The seed block in `sql/seed.sql` is **generated**. Edit the loader's tables, not the SQL:
+```bash
+cd /home/greenc/repos/gh/tss/loaders
+./pull_iabotdb_dumps.py --dry-run       # per-date table + checks (status/provider sums == total)
+./pull_iabotdb_dumps.py --hosts         # hosts that land in 'other'
+./pull_iabotdb_dumps.py --print-seed    # the seed.sql block
+```
+Full re-send (after adding a provider): apply `sql/seed.sql` on Toolforge first (422 on
+an unknown slug), move `~/.config/tss/iabotdb_dumps.state` aside, run the loader with no
+flags. It re-posts every TSV (`ext_key = <date>:<metric>`, so values are updated in place)
+and rebuilds. Then deploy the web files (`groups.json`, `en.json`) with `tsssave.sh`.
+
+Ongoing: the 09:30 slater cron (above) posts any TSV not in the state file, then triggers
+the gauge rebuild. Not freshness-monitored (new dumps are irregular).
+
 ---
 
 ## Operations
@@ -582,7 +640,8 @@ records byte offsets in `~/.config/tss/outbox_iabw.state`.
 tool and acre), `~/.config/tss/token_booksup` (booksup; tss tool), `~/.config/tss/token_iabotapi`
 (iabotapi; tss tool), `~/.config/tss/token_medic_iabotdb` / `~/.config/tss/token_medic_enwiki`
 (the medic sources; on slater), `~/.config/tss/token_arcstat` (arcstat; on acre), and
-`~/.config/tss/token_numberofurl` (numberofurl; on acre), mode 600, never in git. Only the
+`~/.config/tss/token_numberofurl` (numberofurl; on acre), `~/.config/tss/token_iabotdb_dumps`
+(iabotdb_dumps; on slater), mode 600, never in git. Only the
 SHA-256 hash is in the DB.
 
 ---
