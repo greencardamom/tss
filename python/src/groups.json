@@ -155,6 +155,99 @@
       ]
     }
   ],
+  "iabotdb_dumps": [
+    {
+      "id": "iabotdb_totals",
+      "label_key": "group.iabotdb_totals",
+      "metrics": [
+        "total_urls",
+        "noarch_urls",
+        "arch_urls",
+        "noarch_alive",
+        "noarch_dead",
+        "noarch_dying",
+        "noarch_unknown",
+        "noarch_paywalled",
+        "noarch_permadead",
+        "noarch_permalive",
+        "arch_alive",
+        "arch_dead",
+        "arch_dying",
+        "arch_unknown",
+        "arch_paywalled",
+        "arch_permadead",
+        "arch_permalive"
+      ]
+    },
+    {
+      "id": "iabotdb_providers",
+      "label_key": "group.iabotdb_providers",
+      "metrics": [
+        "arch_wayback",
+        "arch_archivetoday",
+        "arch_archiveit",
+        "arch_webcite",
+        "arch_permacc",
+        "arch_ghostarchive",
+        "arch_other"
+      ]
+    },
+    {
+      "id": "iabotdb_provstatus",
+      "label_key": "group.iabotdb_provstatus",
+      "metrics": [
+        "arch_wayback_alive",
+        "arch_wayback_dead",
+        "arch_wayback_dying",
+        "arch_wayback_unknown",
+        "arch_wayback_paywalled",
+        "arch_wayback_permadead",
+        "arch_wayback_permalive",
+        "arch_archivetoday_alive",
+        "arch_archivetoday_dead",
+        "arch_archivetoday_dying",
+        "arch_archivetoday_unknown",
+        "arch_archivetoday_paywalled",
+        "arch_archivetoday_permadead",
+        "arch_archivetoday_permalive",
+        "arch_archiveit_alive",
+        "arch_archiveit_dead",
+        "arch_archiveit_dying",
+        "arch_archiveit_unknown",
+        "arch_archiveit_paywalled",
+        "arch_archiveit_permadead",
+        "arch_archiveit_permalive",
+        "arch_webcite_alive",
+        "arch_webcite_dead",
+        "arch_webcite_dying",
+        "arch_webcite_unknown",
+        "arch_webcite_paywalled",
+        "arch_webcite_permadead",
+        "arch_webcite_permalive",
+        "arch_permacc_alive",
+        "arch_permacc_dead",
+        "arch_permacc_dying",
+        "arch_permacc_unknown",
+        "arch_permacc_paywalled",
+        "arch_permacc_permadead",
+        "arch_permacc_permalive",
+        "arch_ghostarchive_alive",
+        "arch_ghostarchive_dead",
+        "arch_ghostarchive_dying",
+        "arch_ghostarchive_unknown",
+        "arch_ghostarchive_paywalled",
+        "arch_ghostarchive_permadead",
+        "arch_ghostarchive_permalive",
+        "arch_other_alive",
+        "arch_other_dead",
+        "arch_other_dying",
+        "arch_other_unknown",
+        "arch_other_paywalled",
+        "arch_other_permadead",
+        "arch_other_permalive"
+      ]
+    }
+  ],
   "_order": [
     "iabotapi",
     "es_iabot_wayback",
@@ -168,6 +261,9 @@
     "booksup",
     "arcstat_links",
     "numberofurl",
-    "arcstat_media"
+    "arcstat_media",
+    "iabotdb_totals",
+    "iabotdb_providers",
+    "iabotdb_provstatus"
   ]
 }
