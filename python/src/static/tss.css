@@ -146,7 +146,7 @@ em.dhkind { margin-right: 14px; }
 .sb { --dhlab: 44px; }
 .sb .dhbar { margin: 0 18%; }
 .sb .dhbar i { display: flex; align-items: center; justify-content: center; overflow: hidden;
-  font-size: 11px; font-variant-numeric: tabular-nums; }
+  font-size: 11px; font-style: normal; font-variant-numeric: tabular-nums; }
 .sbyears .sbyear { text-align: center; font-size: 12px; color: var(--muted); padding-top: 4px; }
 .dhtip {
   position: fixed; z-index: 50; display: none; pointer-events: none;
