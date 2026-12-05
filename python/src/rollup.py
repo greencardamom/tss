@@ -129,7 +129,9 @@ def _rebuild_last(cur, source_id, grain, bucket, metric_ids):
     Two axes, two rules: across TIME take the latest snapshot (ROW_NUMBER by
     ts desc); across ENTITIES the combined ('') total SUMS each entity's last
     reading (a 'total across all wikis' row). Summing a level over time would be
-    nonsense, hence the window pick. Gauge sources must be entity-keyed.
+    nonsense, hence the window pick. A global gauge source (events with no entity,
+    e.g. iabotdb_dumps) gets only the combined row: its entity-less events are one
+    series, whose last reading is taken the same way.
     """
     ids = _inlist(metric_ids)
     win = f"PARTITION BY metric_id, entity, {bucket}"
@@ -145,15 +147,17 @@ def _rebuild_last(cur, source_id, grain, bucket, metric_ids):
         f") t WHERE rn = 1",
         (grain, source_id),
     )
-    # combined total: sum across entities of each entity's last reading
+    # combined total: sum across entities of each entity's last reading. Entity-less
+    # events (NULL or '') form one more series via COALESCE, so a global gauge works.
+    winall = f"PARTITION BY metric_id, COALESCE(entity, ''), {bucket}"
     cur.execute(
         f"INSERT INTO rollup (source_id, metric_id, entity, grain, bucket, value, samples) "
         f"SELECT source_id, metric_id, '', %s, bucket, SUM(value), SUM(samples) FROM ("
-        f"  SELECT source_id, metric_id, entity, {bucket} AS bucket, value, "
-        f"         COUNT(*) OVER ({win}) AS samples, "
-        f"         ROW_NUMBER() OVER ({win} ORDER BY ts DESC, event_id DESC) AS rn "
+        f"  SELECT source_id, metric_id, {bucket} AS bucket, value, "
+        f"         COUNT(*) OVER ({winall}) AS samples, "
+        f"         ROW_NUMBER() OVER ({winall} ORDER BY ts DESC, event_id DESC) AS rn "
         f"  FROM event "
-        f"  WHERE source_id = %s AND entity IS NOT NULL AND entity <> '' AND metric_id IN ({ids}) "
+        f"  WHERE source_id = %s AND metric_id IN ({ids}) "
         f") t WHERE rn = 1 "
         f"GROUP BY source_id, metric_id, bucket",
         (grain, source_id),
