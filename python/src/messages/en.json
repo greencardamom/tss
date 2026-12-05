@@ -220,5 +220,15 @@
   "ui.dh.col.live_links": "LiveLinks",
   "ui.dh.col.tag_links": "TaggedLinks",
   "ui.dh.col.unknown_links": "UnknownLinks",
-  "ui.dh.copied": "Copied"
+  "ui.dh.copied": "Copied",
+  "ui.sb.snapshot": "Snapshot",
+  "ui.sb.total": "All URLs",
+  "analysis.iabotdb.q": "IABot DB stats",
+  "analysis.iabotdb.status.title": "URL status as a share of all URLs",
+  "analysis.iabotdb.status.note": "The status of every URL in the InternetArchiveBot database, with or without an archive URL, as a share of all its URLs. Each bar is one snapshot of the database: the last dump of that year for which both halves exist (URLs with and URLs without an archive URL). The series starts in 2019, the first dump with both halves, and years with no dump are left out.<br><br><b>P&amp;P</b> = permalive + paywalled. <b>D&amp;D</b> = dead + dying. Hover over a bar for the counts.",
+  "analysis.iabotdb.status.live": "Live",
+  "analysis.iabotdb.status.pp": "P&P",
+  "analysis.iabotdb.status.unknown": "Unknown",
+  "analysis.iabotdb.status.dd": "D&D",
+  "analysis.iabotdb.status.permadead": "Permadead"
 }

@@ -581,6 +581,7 @@
       });
       return Promise.all(pending);
     }
+    if (q.view === "share_bars") return renderShareBars(result, q, status, sub);
     // MONTHLY grain so the chart gets 12 points a year instead of 1 and the
     // current year is visible while it happens -- but only where that is also
     // CORRECT. A question whose series are all plain flows (work done per period)
@@ -787,6 +788,112 @@
   }
 
   // --- Analysis: daily stacked bars joined to a wiki x day heatmap ------------
+  // A question or section with "view":"share_bars" (analysis.json): one 100%
+  // stacked bar per year. q.groups = [{label, metrics}] of one q.source; a group's
+  // value is the sum of its metrics and each bar shows every group's share of the
+  // groups' total. Gauge data, so a year uses ONE snapshot: the latest month in
+  // that year in which EVERY listed metric has a value (two halves of a snapshot
+  // that landed in different months are never mixed). A year with no such month
+  // is left out, not drawn as 0. Groups stack bottom -> top in question order,
+  // coloured with DH_SHADES in that order (no source-specific code here).
+  var SB_DARK = { 0: 1, 1: 1, 4: 1 };      // DH_SHADES indexes that take white text
+  function renderShareBars(result, q, status, sub) {
+    var mets = [];
+    q.groups.forEach(function (g) {
+      g.metrics.forEach(function (m) { if (mets.indexOf(m) < 0) mets.push(m); });
+    });
+    var qs = "&entity=_all&grain=month&from=2000-01-01";
+    var pf = new Intl.NumberFormat(TSS.lang || "en",
+      { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return Promise.all(mets.map(function (m) {
+      return api("/series?source=" + encodeURIComponent(q.source) +
+                 "&metric=" + encodeURIComponent(m) + qs);
+    })).then(function (ds) {
+      status.textContent = "";
+      var V = {}, months = {};               // V[metric]["YYYY-MM"] = value
+      ds.forEach(function (d, i) {
+        var o = V[mets[i]] = {};
+        (d.points || []).forEach(function (p) {
+          if (p.value != null) { o[p.bucket.slice(0, 7)] = p.value; months[p.bucket.slice(0, 7)] = 1; }
+        });
+      });
+      var pick = {};                          // year -> its snapshot month (later wins)
+      Object.keys(months).sort().forEach(function (k) {
+        if (mets.every(function (m) { return V[m][k] != null; })) pick[k.slice(0, 4)] = k;
+      });
+      var bars = Object.keys(pick).sort().map(function (y) {
+        var k = pick[y];
+        var vals = q.groups.map(function (g) {
+          return g.metrics.reduce(function (a, m) { return a + V[m][k]; }, 0);
+        });
+        return { year: y, month: k, vals: vals,
+                 total: vals.reduce(function (a, b) { return a + b; }, 0) };
+      });
+
+      var block = el("div", { "class": "block dh sb" });
+      block.appendChild(el(sub ? "h3" : "h2", {}, el("span", { text: t(sub ? q.title : q.q, q.id) })));
+      var note = t(q.note || "", "");
+      if (note) block.appendChild(el("div", { "class": "caption", html: note }));
+      result.appendChild(block);
+      if (!bars.length) { block.appendChild(el("div", { "class": "muted", text: t("ui.no_data") })); return {}; }
+
+      function shade(i) { return DH_SHADES[i % DH_SHADES.length]; }
+      var leg = el("div", { "class": "dhlegend" });
+      q.groups.slice().reverse().forEach(function (g, ri) {   // top of the stack first
+        var i = q.groups.length - 1 - ri;
+        leg.appendChild(el("span", { "class": "sw" },
+          el("i", { style: "background:" + shade(i) }), t(g.label, g.label)));
+      });
+      block.appendChild(leg);
+
+      var cols = "var(--dhlab) repeat(" + bars.length + ", minmax(0, 1fr))";
+      function row(cls) {
+        var r = el("div", { "class": "dhrow " + cls });
+        r.style.gridTemplateColumns = cols;
+        return r;
+      }
+      var br = row("dhbars");
+      var axis = el("div", { "class": "dhaxis" });
+      var grid = el("div", { "class": "dhgridlines" });
+      grid.style.gridColumn = "2 / -1";
+      for (var v = 0; v <= 100; v += 25) {
+        axis.appendChild(el("span", { style: "bottom:" + v + "%", text: v + "%" }));
+        grid.appendChild(el("i", { style: "bottom:" + v + "%" }));
+      }
+      br.appendChild(axis);
+      br.appendChild(grid);
+      var yr = row("sbyears");
+      yr.appendChild(el("div", {}));
+      bars.forEach(function (b, bi) {
+        var bar = el("div", { "class": "dhbar" });
+        bar.style.gridColumn = String(bi + 2);
+        var tip = [[t("ui.sb.snapshot"), new Date(b.month + "-01T00:00:00Z").toLocaleDateString(
+                      TSS.lang || "en", { year: "numeric", month: "short", timeZone: "UTC" })]];
+        b.vals.forEach(function (val, i) {   // bottom -> top
+          var p = b.total ? val / b.total * 100 : 0;
+          var seg = el("i", { style: "height:" + p + "%;background:" + shade(i) +
+                                     ";color:" + (SB_DARK[i % DH_SHADES.length] ? "#fff" : "#202122") },
+                       p >= 5 ? pf.format(p) + "%" : null);
+          bar.appendChild(seg);
+        });
+        q.groups.slice().reverse().forEach(function (g, ri) {
+          var i = q.groups.length - 1 - ri;
+          tip.push([t(g.label, g.label), pf.format(b.total ? b.vals[i] / b.total * 100 : 0) +
+                    "%  (" + fmt(b.vals[i]) + ")"]);
+        });
+        tip.push([t("ui.sb.total"), fmt(b.total)]);
+        dhTipBind(bar, function () { return tip; });
+        br.appendChild(bar);
+        var yl = el("div", { "class": "sbyear", text: b.year });
+        yl.style.gridColumn = String(bi + 2);
+        yr.appendChild(yl);
+      });
+      block.appendChild(br);
+      block.appendChild(yr);
+      return {};
+    });
+  }
+
   // A question with "view":"daily_heatmap" (analysis.json). One source's flow
   // metrics, day grain, from /grid (one call per metric): the combined `all` row
   // drives the bars, the per-wiki rows drive the heatmap. Bars and heatmap share
