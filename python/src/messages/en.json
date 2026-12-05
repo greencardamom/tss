@@ -146,6 +146,7 @@
   "group.iabotdb_totals": "IABot DB (totals)",
   "group.iabotdb_providers": "IABot DB (providers)",
   "group.iabotdb_provstatus": "IABot DB (providers x status)",
+  "desc.iabotdb_dumps.arch_other": "Archive URLs at hosts other than the named providers. Across all dumps these are, largest first: Library of Congress, UK National Archives, Arquivo.pt (Portugal), National Library of Australia (Pandora), FreezePage, Vefsafn (Iceland), Stanford Web Archive, UK Web Archive (British Library), Bibliotheca Alexandrina, Library and Archives Canada, Memento Time Travel, Megalodon, European Archive, National Library of Singapore, Estonian Web Archive, Webrecorder/Conifer, US Government Web Harvest, PRONI (Northern Ireland), UK Parliament Web Archive, Google cache, Internet Memory Foundation, York University Library.",
   "metric.numberofurl.ialiburls": "Internet Archive book URLs",
   "metric.numberofurl.uniqialiburls": "Internet Archive book URLs (unique per wiki)",
   "metric.numberofurl.pagesialiburls": "Pages with Internet Archive book URLs",

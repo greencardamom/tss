@@ -84,6 +84,7 @@ PROVIDERS = [
     ("webcite",      "WebCite",                        ["webcitation.org"]),
     ("permacc",      "Perma.cc",                       ["perma.cc", "perma-archives.org"]),
     ("ghostarchive", "Ghostarchive",                   ["ghostarchive.org"]),
+    ("wikiwix",      "Wikiwix",                        ["wikiwix.com"]),
     ("other",        "Other archive hosts",            []),
 ]
 

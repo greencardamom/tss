@@ -189,6 +189,7 @@
         "arch_webcite",
         "arch_permacc",
         "arch_ghostarchive",
+        "arch_wikiwix",
         "arch_other"
       ]
     },
@@ -238,6 +239,13 @@
         "arch_ghostarchive_paywalled",
         "arch_ghostarchive_permadead",
         "arch_ghostarchive_permalive",
+        "arch_wikiwix_alive",
+        "arch_wikiwix_dead",
+        "arch_wikiwix_dying",
+        "arch_wikiwix_unknown",
+        "arch_wikiwix_paywalled",
+        "arch_wikiwix_permadead",
+        "arch_wikiwix_permalive",
         "arch_other_alive",
         "arch_other_dead",
         "arch_other_dying",
