@@ -125,7 +125,7 @@ Base: `https://tss.toolforge.org/api/v1`
 - `GET /sources`
 - `GET /sources/<slug>/metrics`
 - `GET /sources/<slug>/entities?metric=<slug>`
-- `GET /series?source=&metric=&entity=&grain=day|month|year&from=&to=&fill=none|zero|null`
+- `GET /series?source=&metric=&entity=&grain=day|month|year&from=&to=`
   — `entity=_all` for the combined total. The graph engine.
 - `GET /events?source=&metric=&entity=&date=&page=&limit=` — drill-through to raw rows.
 - `GET /catalog` — every source with its metrics + derived `house` (activity/inventory);
