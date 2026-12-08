@@ -71,12 +71,17 @@
                 display: "grid", wiki: "", summary: false, offset: 0,
                 // daily-heatmap questions (analysis.json "view":"daily_heatmap"):
                 // from/to (YYYY-MM-DD; "" = default last-N-days window), stacked bars,
-                // tab (total|<metric>|data), hsort (heatmap row order: "name", a day
-                // "YYYY-MM-DD", or "" = the last day with data), hdir
+                // tab (total|<metric>|data), hsort (heatmap rank sort: a day
+                // "YYYY-MM-DD", "total", or "" = the default, Total), hdir
                 // (1 asc, -1 desc; default -1 = highest first), hall
                 // (show every wiki instead of the top N).
                 from: "", to: "", stacked: true, tab: "total",
-                hsort: "", hdir: -1, hall: false };
+                hsort: "", hdir: -1, hall: false,
+                // hname: name sort on top of the rank sort: "az", "za" or "" (off)
+                hname: "",
+                // dwiki: the wiki picked in the WIKI control (dbname, "" = none);
+                // dall: Show All Wikis (true = all wikis combined, else just dwiki)
+                dwiki: "", dall: true };
 
   // --- URL permalinks ------------------------------------------------------
   function readUrl() {
@@ -95,7 +100,15 @@
     if (p.get("tab")) state.tab = p.get("tab");
     if (p.get("hsort")) state.hsort = p.get("hsort");
     if (p.get("hdir")) state.hdir = p.get("hdir") === "-1" ? -1 : 1;
+    if (p.get("hname") === "az" || p.get("hname") === "za") state.hname = p.get("hname");
+    if (state.hsort === "name") {             // old links: hsort=name was the name sort
+      state.hname = state.hdir === 1 ? "az" : "za";
+      state.hsort = ""; state.hdir = -1;
+    }
     if (p.get("hall")) state.hall = p.get("hall") === "1";
+    // dwiki is a wiki dbname; anything else is ignored (it is put into HTML)
+    if (/^[a-z0-9_]+$/.test(p.get("dwiki") || "")) state.dwiki = p.get("dwiki");
+    if (p.get("dall")) state.dall = p.get("dall") !== "0";
   }
   function writeUrl() {
     var p = new URLSearchParams();
@@ -117,7 +130,10 @@
       if (state.tab !== "total") p.set("tab", state.tab);
       if (state.hsort) p.set("hsort", state.hsort);
       if (state.hdir !== -1) p.set("hdir", "1");
+      if (state.hname) p.set("hname", state.hname);
       if (state.hall) p.set("hall", "1");
+      if (state.dwiki) p.set("dwiki", state.dwiki);
+      if (!state.dall) p.set("dall", "0");
     }
     if (TSS.lang && TSS.lang !== "en") p.set("lang", TSS.lang);
     history.replaceState(null, "", location.pathname + "?" + p.toString());
@@ -939,6 +955,15 @@
     return new Date(d + "T00:00:00Z").toLocaleDateString(TSS.lang || "en",
       { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "UTC" });
   }
+  // Dotted-outline sort triangles: the rank sort the name sort will return to.
+  var DH_TRI_DOWN = '<svg width="13" height="10" viewBox="0 0 13 10" aria-hidden="true"><path d="M1 1h11L6.5 9z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="0.01 2.1"/></svg>';
+  var DH_TRI_UP = '<svg width="13" height="10" viewBox="0 0 13 10" aria-hidden="true"><path d="M1 9h11L6.5 1z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="0.01 2.1"/></svg>';
+  // Tooltip Wiki lines: the code, then (if known) the full name under it in
+  // the value column, so the two line up on the left.
+  function dhTipWiki(code) {
+    var n = wikiNames && wikiNames[code];
+    return [[t("ui.site"), code]].concat(n && n !== code ? [["", n, "sub"]] : []);
+  }
   // Tooltip date, e.g. "Nov 05, 2026".
   function dhTipDay(d) {
     return new Date(d + "T00:00:00Z").toLocaleDateString(TSS.lang || "en",
@@ -970,9 +995,10 @@
       dhTipEl.textContent = "";
       dhTipEl.className = "dhtip" + (info ? " info" : "");
       rows.forEach(function (rw) {
+        if (rw.length === 0) { dhTipEl.appendChild(el("span", { "class": "sep" })); return; }   // [] = hairline
         if (rw.length === 1) { dhTipEl.appendChild(el("span", { "class": "h", text: rw[0] })); return; }
         dhTipEl.appendChild(el("span", { "class": "k", text: rw[0] }));
-        dhTipEl.appendChild(el("span", { "class": "v", text: rw[1] }));
+        dhTipEl.appendChild(el("span", { "class": "v" + (rw[2] ? " " + rw[2] : ""), text: rw[1] }));   // rw[2]: extra class
       });
       dhTipEl.style.display = "grid";
       place(ev);
@@ -1042,6 +1068,26 @@
     }).join(",") + ")";
   }
 
+  // WIKI picker text for a dbname: "English Wikipedia (enwiki)", or just the
+  // dbname when there's no name for it. dhWikiCode reads one back: the "(code)"
+  // at the end, a bare dbname, or an exact full name (any case).
+  function dhWikiOption(c) {
+    var n = wikiNames && wikiNames[c];
+    return n ? n + " (" + c + ")" : c;
+  }
+  function dhWikiCode(text, codes) {
+    var s = (text || "").trim(), lo = s.toLowerCase();
+    if (!s) return "";
+    var m = s.match(/\(([^()]+)\)\s*$/);
+    if (m && codes.indexOf(m[1]) >= 0) return m[1];
+    if (codes.indexOf(lo) >= 0) return lo;
+    for (var i = 0; i < codes.length; i++) {
+      var n = wikiNames && wikiNames[codes[i]];
+      if (n && n.toLowerCase() === lo) return codes[i];
+    }
+    return "";
+  }
+
   function renderDailyControls(f, q) {
     var rg = dhRange(q), today = isoDay(new Date());
     // Editing either date pins BOTH to what the inputs show, so the range is
@@ -1070,7 +1116,46 @@
         el("span", { "class": "muted", text: t("ui.dh.to") }), dateInput(rg.to, "to"),
         lastN))));
 
-    f.appendChild(field("ui.wiki", el("em", { "class": "allwikis", text: t("ui.dh.all_wikis") })));
+    // WIKI: a type-ahead picker (wiki names and dbnames) plus Show All Wikis.
+    // Picking a wiki shows just that wiki and unticks the box; ticking the box
+    // goes back to all wikis combined (the picked wiki is kept for unticking).
+    var dl = el("datalist", { id: "dhwikilist" });
+    var winp = el("input", { type: "text", "class": "dhwikipick", list: "dhwikilist",
+      placeholder: t("ui.dh.pick_wiki"), autocomplete: "off",
+      value: state.dwiki ? dhWikiOption(state.dwiki) : "" });
+    var codes = [];
+    Promise.all([api("/sources/" + encodeURIComponent(q.source) + "/entities"), loadWikiNames()])
+      .then(function (res) {
+        codes = (res[0] || []).filter(Boolean);
+        if (state.dwiki) winp.value = dhWikiOption(state.dwiki);
+        codes.map(function (c) { return dhWikiOption(c); })
+          .sort(function (a, b) { return a.localeCompare(b); })
+          .forEach(function (v) { dl.appendChild(el("option", { value: v })); });
+      }).catch(function () {});
+    function pickWiki() {
+      var c = dhWikiCode(winp.value, codes);
+      if (!c) { winp.value = state.dwiki ? dhWikiOption(state.dwiki) : ""; return; }
+      winp.value = dhWikiOption(c);
+      if (c === state.dwiki && !state.dall) return;
+      state.dwiki = c; state.dall = false; allchk.checked = false;
+      run();
+    }
+    winp.addEventListener("change", pickWiki);
+    winp.addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); pickWiki(); } });
+    winp.addEventListener("focus", function () { winp.select(); });
+    var allchk = el("input", { type: "checkbox", id: "dhallwikis" });
+    allchk.checked = state.dall || !state.dwiki;
+    allchk.addEventListener("change", function () {
+      if (!allchk.checked && !state.dwiki) {        // nothing picked yet: pick first
+        winp.focus(); return;
+      }
+      state.dall = allchk.checked;
+      run();
+    });
+    f.appendChild(field("ui.wiki", el("div", { "class": "dhwiki-ctl" },
+      winp, dl,
+      dhHint(el("span", { "class": "chk" }, allchk,
+        el("label", { "for": "dhallwikis", text: t("ui.dh.all_wikis") })), t("ui.dh.tip.all_wikis")))));
 
     // Stacking only means something on the Total tab (one segment per link
     // type); a single-type tab has one series, so the box greys out there.
@@ -1120,6 +1205,12 @@
           return s;
         });
       }
+      // One wiki (Show All Wikis unticked): the bars, bar tooltips and daily
+      // totals use that wiki's row instead of the all-wikis row.
+      var one = (!state.dall && state.dwiki) ? state.dwiki : null;
+      var none = days.map(function () { return null; });
+      function comb(m) { return one ? (M[m].rows[one] || none) : M[m].all; }
+      function oneName() { return (wikiNames && wikiNames[one]) || one; }
       var block = el("div", { "class": "block dh" });
       result.appendChild(block);
 
@@ -1140,8 +1231,17 @@
           state.tab = "total";
         writeUrl();
         block.innerHTML = "";
-        block.appendChild(el("h2", {}, el("span", { text: t(q.title, t(q.q, q.id)) })));
-        var note = t(q.note, "");
+        var title = t(q.title, t(q.q, q.id));
+        title = t("ui.dh.title_for", "%s for %w").replace("%s", title)
+          .replace("%w", one ? oneName() : t("ui.dh.all_wikis_name", "All Wikis"));
+        block.appendChild(el("h2", {}, el("span", { text: title })));
+        // one wiki shown: the note's ".one" variant if there is one (%w = its
+        // name, %c = its code); both are escaped, as the note is set as HTML
+        var esc = function (s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
+        var note = one ? t(q.note + ".one", t(q.note, ""))
+                           .replace(/%w/g, function () { return esc(oneName()); })
+                           .replace(/%c/g, function () { return esc(one); })
+                       : t(q.note, "");
         if (note) block.appendChild(el("div", { "class": "caption", html: note }));
         if (rg.capped)
           block.appendChild(el("div", { "class": "caveat",
@@ -1181,11 +1281,11 @@
         // darkest (first in the question) sits on top, as in the design.
         var layers = stacked
           ? shown.slice().reverse().map(function (m) {
-              return { label: metLabel(q.source, { slug: m }), color: dhShade(q, m), vals: M[m].all };
+              return { label: metLabel(q.source, { slug: m }), color: dhShade(q, m), vals: comb(m) };
             })
           : [{ label: state.tab === "total" ? t("ui.dh.tab.total") : metLabel(q.source, { slug: shown[0] }),
                color: state.tab === "total" ? DH_SHADES[0] : dhShade(q, shown[0]),
-               vals: sumOf(shown.map(function (m) { return M[m].all; })) }];
+               vals: sumOf(shown.map(function (m) { return comb(m); })) }];
         var totals = sumOf(layers.map(function (l) { return l.vals; }));
 
         // legend (what the bar colours mean)
@@ -1198,7 +1298,9 @@
         block.appendChild(leg);
 
         var n = days.length;
-        var cols = "var(--dhlab) repeat(" + n + ", minmax(0, 1fr))";
+        // label column, one column per day, then the Total column (date-range
+        // total per wiki; empty in the date and bar rows so the days stay aligned)
+        var cols = "var(--dhlab) repeat(" + n + ", minmax(0, 1fr)) var(--dhtot)";
         function row(cls) {
           var r = el("div", { "class": "dhrow " + cls });
           r.style.gridTemplateColumns = cols;
@@ -1212,7 +1314,8 @@
         // 1. angled date labels ABOVE the bars, thinned to every k-th day when
         // columns are too narrow for each to have its own (~16px at 45°).
         var labW = parseFloat(getComputedStyle(block).getPropertyValue("--dhlab")) || 130;
-        var colW = ((main.clientWidth || 800) - labW) / n;
+        var totW = parseFloat(getComputedStyle(block).getPropertyValue("--dhtot")) || 64;
+        var colW = ((main.clientWidth || 800) - labW - totW) / n;
         var every = Math.max(1, Math.ceil(16 / Math.max(colW, 1)));
         var dr = row("dhdates");
         dr.appendChild(el("div", {}));
@@ -1229,7 +1332,7 @@
         var br = row("dhbars");
         var axis = el("div", { "class": "dhaxis" });
         var grid = el("div", { "class": "dhgridlines" });
-        grid.style.gridColumn = "2 / -1";
+        grid.style.gridColumn = "2 / span " + n;
         for (var v = 0; v <= top + step / 2; v += step) {
           var pct = (v / top * 100) + "%";
           axis.appendChild(el("span", { style: "bottom:" + pct, text: abbrev(v) }));
@@ -1245,13 +1348,16 @@
             if (val != null && val > 0) bar.appendChild(el("i", { style: "height:" +
               (val / top * 100) + "%;background:" + l.color }));
           });
-          // Tooltip rows: Day, the bar's total, then each link type in legend
-          // order (on the Total tab, stacked or not).
-          var tip = [[t("ui.dh.day"), dhTipDay(dd)],
+          // Tooltip rows: Wiki (one wiki: its code and name, as in the heatmap
+          // tooltip; else "All Wikis"), Day,
+          // the bar's total, then each link type in legend order (on the Total
+          // tab, stacked or not).
+          var tip = (one ? dhTipWiki(one) : [[t("ui.site"), t("ui.dh.all_wikis_name", "All Wikis")]]).concat([[t("ui.dh.day"), dhTipDay(dd)],
                      [state.tab === "total" ? t("ui.dh.tab.total") : layers[0].label,
-                      totals[i] == null ? t("ui.no_data") : fmt(totals[i])]];
+                      totals[i] == null ? t("ui.no_data") : fmt(totals[i])]]);
+          if (state.tab === "total" && shown.length > 1) tip.push([]);
           if (state.tab === "total" && shown.length > 1) shown.forEach(function (m) {
-            var v = M[m].all[i];
+            var v = comb(m)[i];
             tip.push([metLabel(q.source, { slug: m }), v == null ? "·" : fmt(v)]);
           });
           dhTipBind(bar, function () { return tip; });
@@ -1259,54 +1365,84 @@
         });
         main.appendChild(br);
 
-        // 3. the Heatmap Sort row: Wiki (by name) + one cell per day
-        // Default ("" or a day outside the range): the last day shown that has
-        // data (yesterday may not be uploaded yet), highest first.
-        var lastData = n - 1;
-        while (lastData > 0 && totals[lastData] == null) lastData--;
-        var sk = state.hsort || days[lastData];
-        var col = (sk === "name") ? null : pos[sk];
-        if (sk !== "name" && col == null) {
-          state.hsort = ""; state.hdir = -1; sk = days[lastData]; col = lastData;
-        }
-        var byName = col == null;
-        var sr = row("dhsort");
-        sr.appendChild(dhHint(el("button", { type: "button",
-          "class": "dhname" + (byName ? " on" : ""),
-          on: { click: function () {
-            state.hdir = byName ? -state.hdir : 1;
-            state.hsort = "name"; draw();
-          } } }, t("ui.site") + (byName ? (state.hdir === 1 ? " ▲" : " ▼") : "")),
-          byName && state.hdir === 1 ? t("ui.dh.tip.name_za") : t("ui.dh.tip.name_az")));
-        days.forEach(function (dd, i) {
-          var on = col === i;
-          sr.appendChild(dhHint(el("button", { type: "button", "class": "dhsortcell" + (on ? " on" : ""),
-            on: { click: function () {
-              state.hdir = on ? -state.hdir : -1;
-              state.hsort = dd; draw();
-            } } }, on ? (state.hdir === -1 ? "▼" : "▲") : ""),
-            t(on && state.hdir === -1 ? "ui.dh.tip.day_asc" : "ui.dh.tip.day_desc").replace("%s", dhTipDay(dd))));
-        });
-        main.appendChild(sr);
-
-        // 4. heatmap rows. Which wikis: on a day sort, the top N that day; on the
-        // name sort, the N most active over the whole window. Then ordered by
-        // the active sort.
+        // 3. Row order. Two layers:
+        //  - the RANK sort (a day, or Total; state.hsort/hdir) always picks which
+        //    wikis are shown: with the top-N limit on, the top N that day (or
+        //    over the range) when highest first, or the lowest N when lowest
+        //    first (wikis with no data come after every wiki with a value, so
+        //    they only fill in when fewer than N have one);
+        //  - the NAME sort (state.hname: "az", "za" or "" = off) only reorders
+        //    the rows shown. Off, rows follow the rank sort.
+        // Default rank sort ("", or a day outside the range): Total, i.e. each
+        // wiki's total for the dates shown, highest first.
+        var sk = state.hsort || "total";
+        if (sk !== "total" && pos[sk] == null) { state.hsort = ""; state.hdir = -1; sk = "total"; }
+        var byTot = sk === "total";
+        var col = byTot ? null : pos[sk];
         var N = q.top_n || 25;
-        function key(r) { return col == null ? rowTotal(r.values) : r.values[col]; }
-        var pick = heat.slice().sort(function (a, b) {
+        function key(r) { return byTot ? rowTotal(r.values) : r.values[col]; }
+        var lowest = state.hdir === 1;
+        function byRank(a, b) {
           var av = key(a), bv = key(b);
+          if (lowest) {
+            if (av == null || bv == null) return (av == null) - (bv == null) || (a.entity < b.entity ? -1 : 1);
+            return (av - bv) || (a.entity < b.entity ? -1 : 1);
+          }
           return ((bv == null ? -1 : bv) - (av == null ? -1 : av)) || (a.entity < b.entity ? -1 : 1);
-        });
+        }
+        var pick = heat.slice().sort(byRank);
         var limited = !state.hall && pick.length > N;
         var rows = limited ? pick.slice(0, N) : pick;
-        rows.sort(col == null
-          ? function (a, b) { return (a.entity < b.entity ? -1 : 1) * state.hdir; }
-          : function (a, b) {
-              var av = a.values[col], bv = b.values[col];
-              av = av == null ? -Infinity : av; bv = bv == null ? -Infinity : bv;
-              return ((av - bv) * state.hdir) || (a.entity < b.entity ? -1 : 1);
-            });
+        if (one && limited && !rows.some(function (r) { return r.entity === one; }))
+          rows = rows.concat(pick.filter(function (r) { return r.entity === one; }));
+        var hname = state.hname;
+        rows.sort(hname
+          ? function (a, b) { return (a.entity < b.entity ? -1 : 1) * (hname === "za" ? -1 : 1); }
+          : byRank);
+        // With every wiki shown and the name sort on, the rank sort has no
+        // effect for now: its marker is a dotted outline, showing the order the
+        // name sort's third click ("none") returns to.
+        var rankIdle = !!hname && !limited;
+        var rankName = byTot ? t("ui.dh.tip.by_total") : dhTipDay(sk);
+
+        // 4. the sort row: Wiki (A->Z, Z->A, off) + one cell per day + Total.
+        // Clicking a day or Total makes it the rank sort and turns the name sort
+        // off; clicking the current one again (name sort off) flips direction.
+        function rankClick(key2) {
+          return function () {
+            if (key2 !== sk) state.hdir = -1;              // a new rank sort: highest first
+            else if (!state.hname) state.hdir = -state.hdir;  // same one again: flip
+            state.hname = "";
+            state.hsort = key2 === "total" ? "" : key2;   // "" = the default (Total)
+            draw();
+          };
+        }
+        function marker(dir) {
+          if (rankIdle) return el("span", { "class": "tri idle", html: dir === -1 ? DH_TRI_DOWN : DH_TRI_UP });
+          return el("span", { "class": "tri", text: dir === -1 ? "▼" : "▲" });
+        }
+        var sr = row("dhsort");
+        sr.appendChild(dhHint(el("button", { type: "button",
+          "class": "dhname" + (hname ? " on" : ""),
+          on: { click: function () {
+            state.hname = hname === "" ? "az" : hname === "az" ? "za" : "";
+            draw();
+          } } }, t("ui.site") + (hname === "az" ? " ▲" : hname === "za" ? " ▼" : "")),
+          hname === "" ? t("ui.dh.tip.name_az") : hname === "az" ? t("ui.dh.tip.name_za")
+            : t("ui.dh.tip.name_off").replace("%s", rankName)));
+        days.forEach(function (dd, i) {
+          var on = col === i;
+          sr.appendChild(dhHint(el("button", { type: "button",
+            "class": "dhsortcell" + (on ? " on" + (rankIdle ? " idle" : "") : ""),
+            on: { click: rankClick(dd) } }, on ? marker(state.hdir) : null),
+            t(on && (hname ? state.hdir === 1 : state.hdir === -1) ? "ui.dh.tip.day_asc" : "ui.dh.tip.day_desc").replace("%s", dhTipDay(dd))));
+        });
+        sr.appendChild(dhHint(el("button", { type: "button", "class": "dhtotsort" + (byTot ? " on" + (rankIdle ? " idle" : "") : ""),
+          on: { click: rankClick("total") } },
+          t("ui.total"), byTot ? " " : null, byTot ? marker(state.hdir) : null),
+          t(byTot && (hname ? state.hdir === 1 : state.hdir === -1) ? "ui.dh.tip.tot_asc" : "ui.dh.tip.tot_desc")));
+        main.appendChild(sr);
+
         var hmax = 0;
         heat.forEach(function (r) { r.values.forEach(function (x) { if (x != null && x > hmax) hmax = x; }); });
         // Colour scale top: the question's heat_max (values at or above it are the
@@ -1316,7 +1452,7 @@
         var hclip = hmax >= htop;
         var hm = el("div", { "class": "dhheat" });
         rows.forEach(function (r) {
-          var hr = row("dhhrow");
+          var hr = row("dhhrow" + (r.entity === one ? " sel" : ""));
           hr.appendChild(dhHint(el("div", { "class": "dhwiki", text: r.entity }), function () {
             return (wikiNames && wikiNames[r.entity]) || r.entity;   // full name; code if unknown
           }));
@@ -1324,6 +1460,9 @@
             hr.appendChild(el("div", { "class": "dhcell", "data-e": r.entity, "data-i": i,
               style: x == null ? null : "background:" + heatColor(x, htop) }));
           });
+          var rt = rowTotal(r.values);
+          hr.appendChild(el("div", { "class": "dhtot" + (rt == null ? " muted" : ""),
+            text: rt == null ? "·" : fmt(rt) }));
           hm.appendChild(hr);
         });
         // Cell tooltip: Wiki, Day, the cell's value, then (Total tab) each link type.
@@ -1333,9 +1472,10 @@
           var c = tg.closest && tg.closest(".dhcell");
           if (!c) return null;
           var e = c.getAttribute("data-e"), i = +c.getAttribute("data-i"), x = byEnt[e][i];
-          var tip = [[t("ui.site"), e], [t("ui.dh.day"), dhTipDay(days[i])],
+          var tip = dhTipWiki(e).concat([[t("ui.dh.day"), dhTipDay(days[i])],
                      [state.tab === "total" ? t("ui.dh.tab.total") : layers[0].label,
-                      x == null ? t("ui.no_data") : fmt(x)]];
+                      x == null ? t("ui.no_data") : fmt(x)]]);
+          if (state.tab === "total" && shown.length > 1) tip.push([]);
           if (state.tab === "total" && shown.length > 1) shown.forEach(function (m) {
             var v = M[m].rows[e] ? M[m].rows[e][i] : null;
             tip.push([metLabel(q.source, { slug: m }), v == null ? "·" : fmt(v)]);
@@ -1367,17 +1507,21 @@
         }
         lg.appendChild(bar2);
         wrap.appendChild(lg);
+        // line the legend box's top up with the first wiki row
+        lg.style.marginTop = Math.max(0, hm.getBoundingClientRect().top - main.getBoundingClientRect().top) + "px";
       }
 
       // --- Data tab: daily totals (day x table) + the heatmap numbers ---
       function drawData(heat) {
-        var tot = sumOf(mets.map(function (m) { return M[m].all; }));
-        block.appendChild(el("h3", {}, el("span", { text: t("ui.dh.daily_totals") }),
+        var tot = sumOf(mets.map(function (m) { return comb(m); }));
+        block.appendChild(el("h3", {}, el("span", { text: one
+            ? t("ui.dh.daily_totals_for", "Daily totals for %w").replace("%w", oneName())
+            : t("ui.dh.daily_totals") }),
           dhCopyBtn(function () {        // same rows as the table, newest first; ISO dates, raw numbers
             var out = [[t("ui.dh.day"), t("ui.total")].concat(mets.map(function (m) {
               return metLabel(q.source, { slug: m }); }))];
             for (var j = days.length - 1; j >= 0; j--)
-              out.push([days[j], tot[j]].concat(mets.map(function (m) { return M[m].all[j]; })));
+              out.push([days[j], tot[j]].concat(mets.map(function (m) { return comb(m)[j]; })));
             return dhTsv(out);
           }, "ui.dh.copy_totals")));
         var table = el("table", { "class": "grid" });
@@ -1393,7 +1537,7 @@
           var tr = el("tr");
           tr.appendChild(el("th", { "class": "site", text: dhDayLabel(days[i]) }));
           tr.appendChild(el("td", { "class": "num total" }, fmt(tot[i])));
-          mets.forEach(function (m) { tr.appendChild(cell(M[m].all[i])); });
+          mets.forEach(function (m) { tr.appendChild(cell(comb(m)[i])); });
           tb.appendChild(tr);
         }
         table.appendChild(tb);
@@ -1424,7 +1568,7 @@
         renderGrid(host, hg, head);
       }
 
-      draw();
+      loadWikiNames().then(draw);
       // Redraw on resize so the date-label thinning follows the column width
       // (the grid itself is responsive). Drops itself once this card is gone.
       var rt = null;
