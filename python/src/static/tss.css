@@ -129,9 +129,11 @@ button.preset {
   padding: 3px 9px; cursor: pointer; font-size: 13px;
 }
 button.preset.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-em.allwikis { padding-top: 2px; }
+.dhwiki-ctl { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dhwikipick { width: 18em; max-width: 100%; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; font-size: 13px; }
+.dhhrow.sel .dhwiki { font-weight: 700; color: var(--accent, #3366cc); }
 em.dhkind { margin-right: 14px; }
-.dh { --dhlab: 130px; }
+.dh { --dhlab: 130px; --dhtot: 54px; }
 .dh h3 { font-size: 14px; margin: 18px 0 6px; }
 .dhtabs { display: flex; flex-wrap: wrap; gap: 2px 18px; border-bottom: 1px solid var(--line); margin: 6px 0 8px; }
 .dhtab {
@@ -180,6 +182,8 @@ em.dhkind { margin-right: 14px; }
 }
 .dhtip .k { color: #72777d; text-align: right; white-space: nowrap; }
 .dhtip .v { color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dhtip .v.sub { color: #8d9298; margin-top: -4px; }
+.dhtip .sep { grid-column: 1 / -1; border-top: 1px solid #a2a9b1; margin: 1px 0; }
 .dhtip .h { grid-column: 1 / -1; max-width: 300px; font-size: 13px; line-height: 1.35; white-space: pre-line; }
 /* informational tooltips (instructions, descriptions): light text on dark */
 .dhtip.info {
@@ -194,29 +198,53 @@ em.dhkind { margin-right: 14px; }
 }
 .dh h3 .dhcopy:hover { border-color: var(--line); color: var(--accent); }
 .dh h3 .dhcopy.ok { color: #14866d; }
-.dhsort { height: 22px; margin: 2px 0; }
+.dhsort { height: 22px; margin: 6px 0 5px; }
 .dhsort button {
   border: 0; background: none; padding: 0; cursor: pointer; font-size: 12px; line-height: 22px; color: var(--fg);
 }
-.dhsortcell:hover { background: #eaf3ff; }
-.dhsortcell:hover:empty::after { content: "▽"; color: var(--muted); }
+/* the day sort cells form one blue-grey strip; the hovered day goes a shade darker */
+.dhsort button.dhsortcell { background: #e6ebf1; color: #33475b; box-sizing: border-box;
+  border: solid #c3cdd9; border-width: 2px 0; line-height: 18px; }
+/* the strip's outline: left edge on the first day, right edge on the last
+   (Wiki and Total are the row's first and last children) */
+.dhsort button.dhsortcell:nth-child(2) { border-left-width: 2px; border-radius: 3px 0 0 3px; }
+.dhsort button.dhsortcell:nth-last-child(2) { border-right-width: 2px; border-radius: 0 3px 3px 0; }
+.dhsort:hover button.dhsortcell { border-color: #8fb0dc; }
+.dhsort button.dhsortcell.on { background: #c4d3e5; }      /* the day being sorted on */
+.dhsort button.dhsortcell.on.idle { background: #dbe3ec; }  /* ...while the name sort is in charge */
+.dhsortcell .tri.idle { transform: none; color: #33475b; vertical-align: -1px; }
+/* Total's marker: the same stretched triangle as the day cells, at text size */
+.dhtotsort .tri { display: inline-block; font-size: 12px; transform: scaleX(1.35); }
+.dhtotsort .tri.idle { transform: none; }
+.dhtotsort .tri.idle svg { width: 11px; height: 8px; vertical-align: 0; }
+.dhsort button.dhsortcell:hover { background: #cfd9e4; }
+.dhsortcell .tri, .dhsortcell:hover:empty::after {
+  display: inline-block; font-size: 15px; transform: scaleX(1.35); line-height: 18px;
+}
+.dhsortcell:hover:empty::after { content: "▽"; color: #54595d; }
 button.dhname { text-align: right; padding-right: 8px; font-weight: 600; }
 button.dhname:hover { color: var(--accent); }
-.dhhrow { height: 18px; }
+.dhhrow { height: 20px; }
 .dhhrow:hover .dhwiki { color: var(--accent); }
 .dhwiki {
-  text-align: right; padding-right: 8px; font-size: 12px; line-height: 18px;
+  text-align: right; padding-right: 8px; font-size: 12px; line-height: 20px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .dhcell { min-width: 0; }
+.dhtot { text-align: right; font-size: 12px; line-height: 20px; padding-left: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.dhtotsort { text-align: right; font-weight: 600; padding-left: 4px; white-space: nowrap; }
+button.dhtotsort:hover, button.dhtotsort.on { color: var(--accent); }
 .dhcell:hover { outline: 1px solid var(--fg); position: relative; z-index: 1; }
 .dhmore { margin: 8px 0 0 var(--dhlab); }
 .dhmore button.expand { margin-left: 0; }
-.dhscale { flex: 0 0 72px; margin-top: 336px; position: sticky; top: 10px; font-size: 11px; }
+/* heatmap colour legend: a light box whose top lines up with the first wiki
+   row (margin-top is set in tss.js from the layout; 336px is a fallback) */
+.dhscale { flex: 0 0 auto; margin-top: 336px; position: sticky; top: 10px; font-size: 11px;
+  background: #f8f9fa; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px 10px; box-sizing: border-box; }
 .dhscaletitle { font-weight: 600; margin-bottom: 6px; }
-.dhscalebar { position: relative; width: 14px; height: 200px; border-radius: 2px; }
+.dhscalebar { position: relative; width: 14px; height: 200px; border-radius: 2px; margin: 6px 48px 6px 0; }
 .dhscalebar span {
   position: absolute; left: 20px; transform: translateY(50%); white-space: nowrap;
   color: var(--muted); font-variant-numeric: tabular-nums;
 }
-@media (max-width: 700px) { .dh { --dhlab: 90px; } .dhscale { display: none; } }
+@media (max-width: 700px) { .dh { --dhlab: 90px; --dhtot: 46px; } .dhscale { display: none; } }
