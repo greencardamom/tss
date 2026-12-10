@@ -6,6 +6,8 @@ Day / Month / Year summaries that drive graphs.
 
 Live URL: `https://tss.toolforge.org` — API under `/api/v1`.
 
+New to TSS? Start with the **[Overview](docs/Overview.md)** — an introduction to TSS.
+
 Sources are named after the API/service the data comes from:
 - **iabotapi** — authoritative per-wiki daily IABot activity pulled daily from IABot's own
   statistics API (2015→).
@@ -81,6 +83,8 @@ loaders/                  (clients/adapters; stdlib only)
                           over ssh: posts deferred + rebuild; dry-run, --hosts, --print-seed
   tss_wiki.py             MediaWiki API reads for loaders (WMF good citizen): policy
                           User-Agent + escalating maxlag (ported from bup's wiki.py)
+docs/
+  Overview.md             introduction for newcomers (datasets, tools, pipelines)
 logs/                     cron/job logs on both hosts (gitignored; only .gitignore is tracked)
 tsssave.sh                deploy: copy to acre → acre commits + pushes → pull on Toolforge → restart
 ```
