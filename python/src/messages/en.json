@@ -267,7 +267,7 @@
   "api.ep.entities": "The entities (usually wikis) that have data for a source, optionally for one metric. Empty for a global source.",
   "api.ep.catalog": "Every source with its metrics in one call, as the dashboard uses it: a list of groups, each <code>{id, house, source, label_key, metrics}</code>. <code>house</code> is <code>activity</code> (counts) or <code>inventory</code> (all gauges). A source may be split into several groups.",
   "api.ep.series": "One time series: the buckets of one metric for one entity at one grain. Returns <code>{source, metric: {slug, label, unit}, entity, grain, points: [{bucket, value, samples}]}</code>. <code>samples</code> is the number of raw values behind the bucket.",
-  "api.ep.grid": "Every entity × bucket for one metric, in one call: <code>{source, metric, grain, value_type, agg, label, unit, buckets, rows: [{entity, values}], all}</code>. <code>values</code> line up with <code>buckets</code> (<code>null</code> = no data); <code>all</code> is the combined row.",
+  "api.ep.grid": "Every entity × bucket for one metric, in one call: <code>{source, metric, grain, value_type, agg, label, unit, buckets, rows: [{entity, values}], all}</code>. <code>values</code> line up with <code>buckets</code> (<code>null</code> = no data); <code>all</code> is the combined row. At <code>grain=day</code>, <code>from</code> and <code>to</code> are required and may span at most 366 days; for one entity's full daily history use <code>/series</code>. Dates are <code>YYYY-MM-DD</code>.",
   "api.ep.events": "The raw values behind one day of one metric (drill-through), paged: <code>{total, page, limit, events: [{ts, entity, value, ref_id, ref_url, dims}]}</code>.",
   "api.p.source": "Source slug.",
   "api.p.metric": "Metric slug.",

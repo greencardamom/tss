@@ -19,7 +19,7 @@ import time
 
 import pymysql
 import pymysql.cursors
-from flask import after_this_request, g, has_request_context
+from flask import after_this_request, g, has_request_context, request
 
 import config
 
@@ -69,8 +69,16 @@ def _schedule_refresh():
         return resp
 
 
+def _is_read_request():
+    return has_request_context() and request.method in ("GET", "HEAD")
+
+
 def _connect(host):
-    return pymysql.connect(
+    # SCOPE-SECURITY C9: public reads get a statement time limit, enforced by MariaDB, plus a
+    # client read_timeout a little longer as a backstop (without one PyMySQL waits
+    # forever). Writes keep ToolsDB's global limit: ingest and rebuilds can run long.
+    read = _is_read_request()
+    conn = pymysql.connect(
         host=host,
         port=config.DB_PORT,
         read_default_file=config.REPLICA_CNF,
@@ -79,7 +87,13 @@ def _connect(host):
         cursorclass=pymysql.cursors.DictCursor,
         autocommit=False,
         connect_timeout=CONNECT_TIMEOUT,
+        read_timeout=(config.READ_STATEMENT_SECONDS + 10) if read else None,
     )
+    if read:
+        with conn.cursor() as cur:
+            cur.execute("SET SESSION max_statement_time = %s",
+                        (config.READ_STATEMENT_SECONDS,))
+    return conn
 
 
 def _errno(e):

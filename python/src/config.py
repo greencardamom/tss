@@ -41,3 +41,16 @@ ADMIN_TOKEN = os.environ.get("TSS_ADMIN_TOKEN")
 MAX_BODY_BYTES = int(os.environ.get("TSS_MAX_BODY_MB", "16")) * 1024 * 1024
 READ_CACHE_SECONDS = int(os.environ.get("TSS_READ_CACHE_SECONDS", "60"))
 MAX_PAGE = int(os.environ.get("TSS_MAX_PAGE", "10000"))
+
+# SCOPE-SECURITY C1/C11: widest /grid request at grain=day, in days (from..to inclusive).
+GRID_MAX_DAYS = int(os.environ.get("TSS_GRID_MAX_DAYS", "366"))
+
+# SCOPE-SECURITY C3: read-cache size bounds, per uwsgi worker.
+CACHE_MAX_ENTRY_BYTES = int(os.environ.get("TSS_CACHE_MAX_ENTRY_KB", "2048")) * 1024
+CACHE_MAX_BYTES = int(os.environ.get("TSS_CACHE_MAX_MB", "64")) * 1024 * 1024
+
+# SCOPE-SECURITY C9: longest a single SQL statement may run for a GET (public read) request.
+# MariaDB enforces it (SET SESSION max_statement_time; error 1969), so a runaway read
+# stops on the server, not just in the client. ToolsDB's own global limit is 3600 s.
+# Writes (POST ingest, rollup rebuild) are not limited here.
+READ_STATEMENT_SECONDS = int(os.environ.get("TSS_READ_STATEMENT_SECONDS", "30"))

@@ -134,7 +134,7 @@ Base: `https://tss.toolforge.org/api/v1`
 - `GET /events?source=&metric=&entity=&date=&page=&limit=` — drill-through to raw rows.
 - `GET /catalog` — every source with its metrics + derived `house` (activity/inventory);
   powers the dashboard control panel in one call.
-- `GET /grid?source=&metric=&grain=&from=&to=` — all entities × periods in one response
+- `GET /grid?source=&metric=&grain=&from=&to=` — all entities × periods in one response (`grain=day` requires `from`/`to`, ≤ 366 days; dates `YYYY-MM-DD`)
   (the spreadsheet matrix; `/series` is per-entity). `null` cells = no data; the combined
   `_all` row is returned separately.
 

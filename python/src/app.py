@@ -10,7 +10,8 @@ import sys
 # regardless of how the WSGI server invokes us).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from flask import Flask, jsonify
+import pymysql
+from flask import Flask, jsonify, request
 
 import config
 from db import DBUnavailable, close_db
@@ -61,6 +62,20 @@ def create_app():
         resp.status_code = 503
         resp.headers["Retry-After"] = "2"
         return resp
+
+    # SCOPE-SECURITY C9: a read stopped by its statement time limit (MariaDB 1969) or by the
+    # client read_timeout (2013 mid-query) is "too expensive right now", not a bug.
+    # Every other OperationalError stays a 500, and is logged as one.
+    @app.errorhandler(pymysql.err.OperationalError)
+    def db_operational(e):
+        errno = e.args[0] if e.args else None
+        if errno in (1969, 2013):
+            app.logger.warning("query stopped (%s) on %s %s", errno, request.method,
+                               request.full_path)
+            return jsonify(error="query took too long; narrow the date range "
+                                 "or retry later"), 503
+        app.logger.exception("database error on %s %s", request.method, request.full_path)
+        return jsonify(error="internal server error"), 500
 
     @app.after_request
     def cors(resp):

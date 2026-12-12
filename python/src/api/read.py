@@ -1,8 +1,11 @@
 """Public (no-auth) read endpoints: catalog, series, drill-through."""
+import datetime
+import re
 import time
 import config
 import json
 import os
+from urllib.parse import urlencode
 
 from flask import current_app, Blueprint, request, jsonify
 
@@ -69,14 +72,35 @@ def _num(v):
 
 # Short-lived cache for identical successful reads (per worker). Repeated requests are served
 # without touching ToolsDB; data changes at most every few minutes, so 60 s is not visibly stale.
-_read_cache = {}
+#
+# Key (SCOPE-SECURITY C2): the path plus only the parameters the read endpoints use, first value each,
+# sorted. Endpoints ignore anything else, so `&x=<random>` or reordering no longer makes a new
+# entry -- before, the key was request.full_path and any junk parameter bypassed the cache.
+# Size (SCOPE-SECURITY C3): bodies over CACHE_MAX_ENTRY_BYTES are not cached, and the whole cache is held
+# under CACHE_MAX_BYTES per worker (it was 512 entries of any size).
+_read_cache = {}            # key -> (expires, body, status, mimetype)
+_read_cache_bytes = 0
+CACHE_PARAMS = ("source", "metric", "entity", "grain", "from", "to", "date", "page", "limit")
+CACHE_MAX_ENTRIES = 512
+
+
+def _cache_key():
+    args = [(k, request.args.get(k)) for k in CACHE_PARAMS if request.args.get(k) is not None]
+    return request.path + "?" + urlencode(sorted(args))
+
+
+def _cache_drop(key):
+    global _read_cache_bytes
+    entry = _read_cache.pop(key, None)
+    if entry:
+        _read_cache_bytes -= len(entry[1])
 
 
 @bp.before_request
 def _cache_lookup():
     if request.method != "GET" or config.READ_CACHE_SECONDS <= 0:
         return None
-    hit = _read_cache.get(request.full_path)
+    hit = _read_cache.get(_cache_key())
     if hit and hit[0] > time.monotonic():
         resp = current_app.response_class(hit[1], status=hit[2], mimetype=hit[3])
         resp.headers["X-TSS-Cache"] = "hit"
@@ -86,16 +110,25 @@ def _cache_lookup():
 
 @bp.after_request
 def _cache_store(resp):
+    global _read_cache_bytes
     if (request.method == "GET" and resp.status_code == 200 and config.READ_CACHE_SECONDS > 0
             and "X-TSS-Cache" not in resp.headers):
-        now = time.monotonic()
-        if len(_read_cache) >= 512:
-            for k in [k for k, v in _read_cache.items() if v[0] <= now]:
-                del _read_cache[k]
-            while len(_read_cache) >= 512:
-                del _read_cache[min(_read_cache, key=lambda k: _read_cache[k][0])]
-        _read_cache[request.full_path] = (now + config.READ_CACHE_SECONDS, resp.get_data(), resp.status_code, resp.mimetype)
+        body = resp.get_data()
         resp.headers["X-TSS-Cache"] = "miss"
+        if len(body) > config.CACHE_MAX_ENTRY_BYTES:
+            return resp                      # too big to hold; served, not cached
+        key = _cache_key()
+        _cache_drop(key)
+        now = time.monotonic()
+        if (len(_read_cache) >= CACHE_MAX_ENTRIES
+                or _read_cache_bytes + len(body) > config.CACHE_MAX_BYTES):
+            for k in [k for k, v in _read_cache.items() if v[0] <= now]:
+                _cache_drop(k)
+            while _read_cache and (len(_read_cache) >= CACHE_MAX_ENTRIES
+                                   or _read_cache_bytes + len(body) > config.CACHE_MAX_BYTES):
+                _cache_drop(min(_read_cache, key=lambda k: _read_cache[k][0]))
+        _read_cache[key] = (now + config.READ_CACHE_SECONDS, body, resp.status_code, resp.mimetype)
+        _read_cache_bytes += len(body)
     return resp
 
 
@@ -111,6 +144,27 @@ def _bounded_int(name, default, lo, hi):
     if v < lo or v > hi:
         return None, "%s must be between %d and %d" % (name, lo, hi)
     return v, None
+
+
+_DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _date_arg(name):
+    """Parse an optional YYYY-MM-DD query arg; return (date|None, error_message).
+
+    Unvalidated, these strings were compared straight against DATE columns: MariaDB
+    coerced junk silently (results empty or unexpectedly full) and could stop pruning
+    event partitions (SCOPE-SECURITY P1). Only the plain calendar form is accepted.
+    """
+    raw = request.args.get(name)
+    if raw is None or raw == "":
+        return None, None
+    if not _DAY_RE.match(raw):
+        return None, "%s must be a date, YYYY-MM-DD" % name
+    try:
+        return datetime.date.fromisoformat(raw), None
+    except ValueError:
+        return None, "%s is not a valid date" % name
 
 @bp.get("/sources")
 def list_sources():
@@ -160,8 +214,12 @@ def series():
     metric = request.args.get("metric")
     entity = request.args.get("entity", "_all")
     grain = request.args.get("grain", "day")
-    frm = request.args.get("from")
-    to = request.args.get("to")
+    frm, err = _date_arg("from")
+    if err:
+        return jsonify(error=err), 400
+    to, err = _date_arg("to")
+    if err:
+        return jsonify(error=err), 400
 
     if not (source and metric):
         return jsonify(error="source and metric are required"), 400
@@ -215,7 +273,9 @@ def events():
     source = request.args.get("source")
     metric = request.args.get("metric")
     entity = request.args.get("entity")
-    date = request.args.get("date")
+    date, err = _date_arg("date")
+    if err:
+        return jsonify(error=err), 400
     page, err = _bounded_int("page", 1, 1, config.MAX_PAGE)
     if err:
         return jsonify(error=err), 400
@@ -336,12 +396,27 @@ def grid():
     source = request.args.get("source")
     metric = request.args.get("metric")
     grain = request.args.get("grain", "year")
-    frm = request.args.get("from")
-    to = request.args.get("to")
+    frm, err = _date_arg("from")
+    if err:
+        return jsonify(error=err), 400
+    to, err = _date_arg("to")
+    if err:
+        return jsonify(error=err), 400
     if not (source and metric):
         return jsonify(error="source and metric are required"), 400
     if grain not in ("day", "month", "year"):
         return jsonify(error="grain must be day|month|year"), 400
+    # SCOPE-SECURITY C1/C11: at day grain the matrix is entities x days. Unbounded it reached
+    # 471 x 3,644 = 1.7M cells (iabotapi), built in memory per request. The dashboard
+    # asks for at most a month (heatmap: 90 days); one wiki's full daily history is
+    # what /series is for.
+    if grain == "day":
+        cap = config.GRID_MAX_DAYS
+        if not (frm and to):
+            return jsonify(error="grain=day needs from and to (at most %d days); "
+                                 "for one entity's full history use /series" % cap), 400
+        if (to - frm).days + 1 > cap:
+            return jsonify(error="grain=day spans at most %d days" % cap), 400
 
     cur = get_db().cursor()
     cur.execute(

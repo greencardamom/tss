@@ -12,3 +12,6 @@ python/venv/
 
 # macOS
 .DS_Store
+
+# Private security tracker: kept on disk, never published
+SCOPE-SECURITY.md
