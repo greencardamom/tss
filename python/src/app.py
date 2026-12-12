@@ -13,7 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from flask import Flask, jsonify
 
 import config
-from db import close_db
+from db import DBUnavailable, close_db
 from api.read import bp as read_bp
 from api.write import bp as write_bp
 from web import bp as web_bp
@@ -50,6 +50,17 @@ def create_app():
     @app.errorhandler(500)
     def server_error(_e):
         return jsonify(error="internal server error"), 500
+
+    # ToolsDB unreachable (see db.py: cached IP, one re-resolve) is an infrastructure blip,
+    # not a bug: answer 503 + Retry-After so clients can tell the two apart.
+    # loaders/tss_http.py retries 502/503/504 and honours Retry-After; a 500 is fatal.
+    @app.errorhandler(DBUnavailable)
+    def db_unavailable(e):
+        app.logger.warning("ToolsDB unavailable: %s", e)
+        resp = jsonify(error="database temporarily unavailable, retry shortly")
+        resp.status_code = 503
+        resp.headers["Retry-After"] = "2"
+        return resp
 
     @app.after_request
     def cors(resp):
