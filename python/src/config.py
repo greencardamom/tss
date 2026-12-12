@@ -54,3 +54,11 @@ CACHE_MAX_BYTES = int(os.environ.get("TSS_CACHE_MAX_MB", "64")) * 1024 * 1024
 # stops on the server, not just in the client. ToolsDB's own global limit is 3600 s.
 # Writes (POST ingest, rollup rebuild) are not limited here.
 READ_STATEMENT_SECONDS = int(os.environ.get("TSS_READ_STATEMENT_SECONDS", "30"))
+
+# SCOPE-SECURITY C10: at most HEAVY_SLOTS heavy reads (/grid, /series, /events, /entities)
+# run at once across the 4 uwsgi workers, so the others stay free for pages, /catalog
+# and the loaders' POST /events. A heavy read waits up to HEAVY_WAIT_SECONDS for a slot,
+# then gets 503 + Retry-After 1. 0 slots turns the cap off. See slots.py.
+HEAVY_SLOTS = int(os.environ.get("TSS_HEAVY_SLOTS", "2"))
+HEAVY_WAIT_SECONDS = float(os.environ.get("TSS_HEAVY_WAIT_MS", "1000")) / 1000
+HEAVY_LOCK_DIR = os.environ.get("TSS_HEAVY_LOCK_DIR")      # default: <tmp>/tss-heavy-<uid>

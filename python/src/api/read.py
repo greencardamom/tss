@@ -7,8 +7,9 @@ import json
 import os
 from urllib.parse import urlencode
 
-from flask import current_app, Blueprint, request, jsonify
+from flask import current_app, Blueprint, g, request, jsonify
 
+import slots
 from db import get_db
 
 bp = Blueprint("read", __name__)
@@ -130,6 +131,41 @@ def _cache_store(resp):
         _read_cache[key] = (now + config.READ_CACHE_SECONDS, body, resp.status_code, resp.mimetype)
         _read_cache_bytes += len(body)
     return resp
+
+
+# SCOPE-SECURITY C10: heavy reads must hold a slot (slots.py). Registered after
+# _cache_lookup, so a cache hit returns before this runs and never takes a slot.
+HEAVY_ENDPOINTS = {"read.grid", "read.series", "read.events", "read.list_entities"}
+_busy = {"count": 0, "logged": 0.0}        # 503s since the last log line, per worker
+
+
+@bp.before_request
+def _heavy_slot():
+    if (request.method != "GET" or request.endpoint not in HEAVY_ENDPOINTS
+            or config.HEAVY_SLOTS <= 0):
+        return None
+    slot = slots.acquire(config.HEAVY_WAIT_SECONDS)
+    if slot is not None:
+        g.heavy_slot = slot
+        return None
+    # A flood would otherwise write a log line per rejected request: one a minute.
+    _busy["count"] += 1
+    now = time.monotonic()
+    if now - _busy["logged"] >= 60:
+        current_app.logger.warning("heavy reads at capacity: %d request(s) turned away "
+                                   "with 503 (latest %s)", _busy["count"], request.path)
+        _busy["count"], _busy["logged"] = 0, now
+    resp = jsonify(error="server busy, retry shortly")
+    resp.status_code = 503
+    resp.headers["Retry-After"] = "1"
+    return resp
+
+
+@bp.teardown_request
+def _heavy_release(_exc):
+    slot = g.pop("heavy_slot", None)
+    if slot is not None:
+        slots.release(slot)
 
 
 def _bounded_int(name, default, lo, hi):

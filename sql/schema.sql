@@ -114,6 +114,12 @@ CREATE TABLE IF NOT EXISTS event (
     PRIMARY KEY (event_id, ts),
     UNIQUE KEY uk_event_natural (source_id, ext_key, ts),
     KEY ix_event_lookup (source_id, metric_id, entity, ts),  -- drill-through reads
+    -- /events without entity (one metric, one day, every entity): ix_event_lookup
+    -- can't seek on ts there, so it read a whole year of the metric (4 s for one
+    -- day; up to 78 s). Added 2026-12-12 on the live table with
+    --   ALTER TABLE event ADD INDEX ix_event_day (source_id, metric_id, ts),
+    --     ALGORITHM=INPLACE, LOCK=NONE;
+    KEY ix_event_day (source_id, metric_id, ts),
     -- Freshness probe for monitor_tss.py ("last ingest per source"). Required:
     -- created_at is in no other index, so without this the monitor full-scans the
     -- whole table every hour (37M rows -> a 2h hang in Jul 2026). With it, the

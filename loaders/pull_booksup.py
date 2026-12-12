@@ -75,9 +75,11 @@ def read_year(year, src_dir, url_base):
         with urllib.request.urlopen(url, timeout=60) as resp:
             return resp.read().decode("utf-8", "replace").splitlines(), url
     except urllib.error.HTTPError as e:
-        if e.code == 404:
-            return [], url  # no file for that year yet
-        raise
+        # 404 = no file for that year yet. Any other status (eg. a tools-static
+        # 503) is treated the same: if no year yields a file, main() still exits 1.
+        if e.code != 404:
+            print(f"note: {url}: HTTP {e.code}; treating as no file", file=sys.stderr)
+        return [], url
     except urllib.error.URLError:
         return [], url
 

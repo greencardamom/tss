@@ -21,8 +21,34 @@
     }
     return e;
   }
-  function api(path) {
-    return fetch(TSS.apiBase + path).then(function (r) {
+  // API calls: at most API_MAX_INFLIGHT at a time, and a 503 is retried. The
+  // server runs at most 2 heavy reads at once (SCOPE-SECURITY C10) and answers 503 +
+  // Retry-After when they are busy; a view can ask for 50+ /grid calls at once.
+  var API_MAX_INFLIGHT = 2, API_MAX_RETRIES = 6, apiInflight = 0, apiWaiting = [];
+  function apiSlot() {
+    return new Promise(function (resolve) {
+      if (apiInflight < API_MAX_INFLIGHT) { apiInflight++; resolve(); }
+      else apiWaiting.push(resolve);
+    });
+  }
+  function apiDone() {
+    var next = apiWaiting.shift();
+    if (next) next(); else apiInflight--;
+  }
+  function api(path, tries) {
+    tries = tries || 0;
+    return apiSlot().then(function () {
+      return fetch(TSS.apiBase + path).then(
+        function (r) { apiDone(); return r; },
+        function (e) { apiDone(); throw e; });
+    }).then(function (r) {
+      if (r.status === 503 && tries < API_MAX_RETRIES) {
+        // Retry-After, stretched by up to 2x at random so retries do not arrive together.
+        var secs = parseFloat(r.headers.get("Retry-After")) || 1;
+        return new Promise(function (resolve) {
+          setTimeout(resolve, secs * 1000 * (1 + Math.random()));
+        }).then(function () { return api(path, tries + 1); });
+      }
       if (!r.ok) throw new Error(path + " -> " + r.status);
       return r.json();
     });
