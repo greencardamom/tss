@@ -62,3 +62,6 @@ READ_STATEMENT_SECONDS = int(os.environ.get("TSS_READ_STATEMENT_SECONDS", "30"))
 HEAVY_SLOTS = int(os.environ.get("TSS_HEAVY_SLOTS", "2"))
 HEAVY_WAIT_SECONDS = float(os.environ.get("TSS_HEAVY_WAIT_MS", "1000")) / 1000
 HEAVY_LOCK_DIR = os.environ.get("TSS_HEAVY_LOCK_DIR")      # default: <tmp>/tss-heavy-<uid>
+
+# SCOPE-SECURITY C10b: JSON responses at least this big are gzipped when the client accepts it.
+GZIP_MIN_BYTES = int(os.environ.get("TSS_GZIP_MIN_BYTES", "1024"))

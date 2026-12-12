@@ -3,6 +3,7 @@
 Toolforge's python webservice imports the module-level `app` from this file
 (located at ~/www/python/src/app.py).
 """
+import gzip
 import os
 import sys
 
@@ -81,6 +82,27 @@ def create_app():
     def cors(resp):
         # Public read API — allow browser-based readers to fetch series/catalog.
         resp.headers.setdefault("Access-Control-Allow-Origin", "*")
+        return resp
+
+    # SCOPE-SECURITY C10b: a 366-day /grid is ~0.65 MB and uwsgi spent 2-2.5 s sending it,
+    # holding the worker after its heavy-read slot was released. Gzip shrinks it to ~55 KB.
+    # Toolforge's proxy also compresses, but only after uwsgi has sent it the full body.
+    # Runs after the blueprint's after_request, so the read cache keeps plain bodies; and
+    # before teardown, so the compression is still done under the heavy-read slot.
+    @app.after_request
+    def compress(resp):
+        if (resp.direct_passthrough                      # static files (sendfile)
+                or resp.status_code < 200 or resp.status_code >= 300
+                or "Content-Encoding" in resp.headers
+                or resp.mimetype != "application/json"
+                or "gzip" not in request.headers.get("Accept-Encoding", "").lower()):
+            return resp
+        body = resp.get_data()
+        if len(body) < config.GZIP_MIN_BYTES:
+            return resp
+        resp.set_data(gzip.compress(body, compresslevel=5))
+        resp.headers["Content-Encoding"] = "gzip"
+        resp.vary.add("Accept-Encoding")
         return resp
 
     app.teardown_appcontext(close_db)
