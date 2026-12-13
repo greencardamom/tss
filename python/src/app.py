@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pymysql
 from flask import Flask, jsonify, request
+from werkzeug.exceptions import HTTPException
 
 import config
 from db import DBUnavailable, close_db
@@ -53,6 +54,18 @@ def create_app():
     def server_error(_e):
         return jsonify(error="internal server error"), 500
 
+    # Any other HTTP error (405, 400 from a bad body, ...) under the API answers JSON like
+    # the handlers above, not Werkzeug's HTML page. Dashboard pages keep the default.
+    @app.errorhandler(HTTPException)
+    def http_error(e):
+        if not request.path.startswith(API_PREFIX):
+            return e
+        resp = jsonify(error=e.description or e.name)
+        resp.status_code = e.code or 500
+        if e.code == 405 and e.valid_methods:
+            resp.headers["Allow"] = ", ".join(e.valid_methods)
+        return resp
+
     # ToolsDB unreachable (see db.py: cached IP, one re-resolve) is an infrastructure blip,
     # not a bug: answer 503 + Retry-After so clients can tell the two apart.
     # loaders/tss_http.py retries 502/503/504 and honours Retry-After; a 500 is fatal.
@@ -79,9 +92,16 @@ def create_app():
         return jsonify(error="internal server error"), 500
 
     @app.after_request
-    def cors(resp):
-        # Public read API — allow browser-based readers to fetch series/catalog.
-        resp.headers.setdefault("Access-Control-Allow-Origin", "*")
+    def headers(resp):
+        # Public read API: let browser-based readers fetch series/catalog. Reads only;
+        # write responses get no CORS header (they need a token anyway).
+        if request.method in ("GET", "HEAD", "OPTIONS"):
+            resp.headers.setdefault("Access-Control-Allow-Origin", "*")
+        # C7. Toolforge's proxy adds HSTS and a report-only CSP; these are ours.
+        # frame-ancestors 'none': no page of this tool may be shown in another site's frame.
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'none'")
         return resp
 
     # SCOPE-SECURITY C10b: a 366-day /grid is ~0.65 MB and uwsgi spent 2-2.5 s sending it,

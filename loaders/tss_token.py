@@ -1,18 +1,15 @@
 # -*- coding: utf-8 -*-
 #
 # Shared write-token resolution for the acre-side TSS tools.
-# Order: explicit --token, then --token-file, then $TSS_TOKEN, then ~/.config/tss/token.
-# Keeping the token in ~/.config/tss/token (chmod 600) avoids putting it on the command
-# line or in crontab.
+# Order: --token-file, then ~/.config/tss/token, then $TSS_TOKEN. There is no --token
+# option: a token on the command line is visible to every user in `ps` (SCOPE-SECURITY P6).
 
 import os
 
 TOKEN_FILE_DEFAULT = os.path.expanduser("~/.config/tss/token")
 
 
-def resolve(token=None, token_file=None):
-    if token:
-        return token
+def resolve(token_file=None):
     for path in (token_file, TOKEN_FILE_DEFAULT):
         if path and os.path.exists(path):
             with open(path) as fh:

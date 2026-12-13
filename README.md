@@ -65,7 +65,7 @@ python/src/               (served by the webservice; DB scripts run as py3.11 jo
   requirements.txt        pinned to the Toolforge python3.11 runtime
 loaders/                  (clients/adapters; stdlib only)
   tss_http.py             shared hardened POST-with-retry helper
-  tss_token.py            token resolution (--token / --token-file / env / ~/.config/tss/token)
+  tss_token.py            token resolution (--token-file / ~/.config/tss/token / env; no --token, see P6)
   iabw_parse.py           shared IABW db-file parser (heals NUL corruption)
   backfill_iabw.py        one-time IABW history load (run on acre)
   upload_outbox_iabw.py   live IABW uploader: byte-offset tail of db files (slater cron)
@@ -141,9 +141,23 @@ Base: `https://tss.toolforge.org/api/v1`
 **Write (per-source `Authorization: Bearer <token>`):**
 - `POST /events?rollup=defer` — body `{ "events": [ {metric, ts, value, ext_key, entity?, ref_id?, dims?} ] }`.
   `?rollup=defer` skips per-batch rollup recompute (for bulk loads); omit it for
-  live updates.
+  live updates. Checked per event, 422 naming the event on failure: `ts` a real date
+  (stored as `YYYY-MM-DD`); `value` a number, ≤ 16 digits before the point and 4 after,
+  not a boolean; `ext_key` 1–120 characters; `entity` and `ref_id` ≤ 64; `dims` a JSON
+  object ≤ 4 KB. One bad event rejects the whole batch.
 - `POST /sources/<slug>/rebuild-rollups` — rebuild this source's rollups (fast
   for small sources; for a large initial rebuild use the job below instead).
+
+Every route in the write blueprint must carry `require_source_token`; one added
+without it answers 403 (deny by default). Errors under `/api/v1` are JSON
+`{"error": ...}`, 405 included. Reads send `Access-Control-Allow-Origin: *`; writes do
+not. Every response carries `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: strict-origin-when-cross-origin` and `frame-ancestors 'none'` (no
+page of this tool can be framed by another site).
+
+**Inactive sources** (`source.is_active = 0`) are retired, not private: they leave
+`/sources`, `/catalog` and the dashboard pulldown and lose write access, but their
+data stays readable by direct URL. To hide data, delete it.
 
 **Registration** has no HTTP endpoint: sources and metrics are added with SQL
 (`sql/seed.sql`), and write tokens are set, rotated or revoked with

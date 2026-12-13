@@ -86,7 +86,6 @@ def main():
                     default="/home/greenc/toolforge/iabotwatch/www/db",
                     help="directory containing YYYY/NNN.txt day files")
     ap.add_argument("--api", default=API_DEFAULT, help="TSS API base URL")
-    ap.add_argument("--token", help="eventstreams write token")
     ap.add_argument("--token-file", help="file containing the write token")
     ap.add_argument("--years", help="e.g. 2020-2024 or 2021,2023 (default: all found)")
     ap.add_argument("--batch-size", type=int, default=1000)
@@ -98,7 +97,7 @@ def main():
     args = ap.parse_args()
 
     # --token, then --token-file, then $TSS_TOKEN, then ~/.config/tss/token
-    token = tss_token.resolve(args.token, args.token_file)
+    token = tss_token.resolve(token_file=args.token_file)
     if not args.dry_run and not token:
         ap.error("no write token (--token, --token-file, $TSS_TOKEN, or "
                  "~/.config/tss/token); or use --dry-run")

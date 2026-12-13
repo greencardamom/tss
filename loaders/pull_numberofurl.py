@@ -54,8 +54,6 @@ _DESC_DATE = re.compile(r"Last update:\s*(.+?)\s*$")
 
 
 def resolve_token(args):
-    if args.token:
-        return args.token
     path = args.token_file or TOKEN_FILE_DEFAULT
     if os.path.exists(path):
         tok = open(path).read().strip()
@@ -138,7 +136,6 @@ def main():
     ap.add_argument("--backfill", action="store_true",
                     help="load Commons revision history (>= %s)" % MIN_DATE)
     ap.add_argument("--api", default=API_DEFAULT)
-    ap.add_argument("--token")
     ap.add_argument("--token-file")
     ap.add_argument("--file", default=LOCAL_FILE, help="local datau.tab (cron mode)")
     ap.add_argument("--batch-size", type=int, default=10000)

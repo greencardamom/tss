@@ -126,7 +126,6 @@ def main():
     ap = argparse.ArgumentParser(description="Drain new IABotWatch rows to TSS.")
     ap.add_argument("--db-dir", default="/home/greenc/toolforge/iabotwatch/www/db")
     ap.add_argument("--api", default=API_DEFAULT)
-    ap.add_argument("--token")
     ap.add_argument("--token-file")
     ap.add_argument("--years", help="override (e.g. 2025,2026); default current+prev")
     ap.add_argument("--batch-size", type=int, default=1000)
@@ -155,7 +154,7 @@ def main():
         print(f"init: seeded offsets for {n} files; uploads will tail new rows")
         return
 
-    token = tss_token.resolve(args.token, args.token_file)
+    token = tss_token.resolve(token_file=args.token_file)
     if not token:
         ap.error("no write token (--token, --token-file, $TSS_TOKEN, or ~/.config/tss/token)")
 

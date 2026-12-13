@@ -55,8 +55,6 @@ FIELD_MAP = {
 
 def resolve_token(args):
     """iabotapi token only -- never fall back to another source's token."""
-    if args.token:
-        return args.token
     path = args.token_file or TOKEN_FILE_DEFAULT
     if os.path.exists(path):
         tok = open(path).read().strip()
@@ -157,7 +155,6 @@ def main():
     ap.add_argument("--from", dest="frm", help="override start YYYY-MM")
     ap.add_argument("--to", dest="to", help="override end YYYY-MM")
     ap.add_argument("--api", default=API_DEFAULT)
-    ap.add_argument("--token")
     ap.add_argument("--token-file")
     ap.add_argument("--min-interval", type=float, default=12.0,
                     help="seconds between IABot requests (12 = 5/min)")

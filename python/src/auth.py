@@ -40,4 +40,5 @@ def require_source_token(fn):
             return jsonify(error="invalid token"), 401
         g.source = source
         return fn(*args, **kwargs)
+    wrapper.tss_auth = True        # checked by api/write.py's deny-by-default hook
     return wrapper

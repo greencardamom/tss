@@ -60,8 +60,6 @@ MIN_PIPE = 15   # 15 or 16 = normal; fewer = truncated/corrupt -> skip + report
 
 
 def resolve_token(args):
-    if args.token:
-        return args.token
     path = args.token_file or TOKEN_FILE_DEFAULT
     if os.path.exists(path):
         tok = open(path).read().strip()
@@ -116,7 +114,6 @@ def parse_line(line):
 def main():
     ap = argparse.ArgumentParser(description="Archive-URL counts (gauge) -> TSS.")
     ap.add_argument("--api", default=API_DEFAULT)
-    ap.add_argument("--token")
     ap.add_argument("--token-file")
     ap.add_argument("--batch-size", type=int, default=10000)
     ap.add_argument("--local-file", help="read master.db from a local path (testing)")

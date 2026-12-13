@@ -53,8 +53,6 @@ FIELD_MAP = [
 
 def resolve_token(args):
     """booksup token only -- never fall back to another source's token."""
-    if args.token:
-        return args.token
     path = args.token_file or TOKEN_FILE_DEFAULT
     if os.path.exists(path):
         tok = open(path).read().strip()
@@ -129,7 +127,6 @@ def main():
     ap.add_argument("--url-base", default=URL_BASE_DEFAULT,
                     help="HTTP fallback base URL")
     ap.add_argument("--api", default=API_DEFAULT)
-    ap.add_argument("--token")
     ap.add_argument("--token-file")
     ap.add_argument("--years", help="e.g. 2026 or 2025,2026 (default current+prev)")
     ap.add_argument("--batch-size", type=int, default=1000)

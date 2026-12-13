@@ -5,7 +5,7 @@ import time
 import config
 import json
 import os
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from flask import current_app, Blueprint, g, request, jsonify
 
@@ -353,8 +353,11 @@ def events():
     for r in cur.fetchall():
         ref_url = None
         if tpl and r["ref_id"]:
-            ref_url = tpl.replace("{entity}", r["entity"] or "").replace(
-                "{ref_id}", str(r["ref_id"])
+            # Percent-encode both: a stored entity like "evil.example/x#" must not be
+            # able to change the link's host (P2). Wiki codes ("en", "zh-min-nan") and
+            # numeric revids are unchanged by quoting.
+            ref_url = tpl.replace("{entity}", quote(r["entity"] or "", safe="")).replace(
+                "{ref_id}", quote(str(r["ref_id"]), safe="")
             )
         dims = r["dims"]
         if isinstance(dims, str):
