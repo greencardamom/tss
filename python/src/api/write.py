@@ -1,4 +1,8 @@
-"""Write endpoints: event ingestion (per-source token) + optional registration."""
+"""Write endpoints: event ingestion and rollup rebuild (per-source token).
+
+Sources and metrics are registered with SQL (sql/seed.sql) and write tokens are
+managed with manage_tokens.py, both run on Toolforge. The HTTP registration
+endpoints and their admin token were removed (SCOPE-SECURITY §8)."""
 import datetime
 import json
 
@@ -6,7 +10,7 @@ from flask import Blueprint, request, jsonify, g
 
 import config
 import rollup
-from auth import require_source_token, require_admin_token, hash_token
+from auth import require_source_token
 from db import get_db
 
 bp = Blueprint("write", __name__)
@@ -103,64 +107,3 @@ def rebuild_rollups(slug):
     rollup.rebuild_source(cur, g.source["source_id"])
     db.commit()
     return jsonify(source=slug, status="rollups rebuilt")
-
-
-# --- optional registration (registration can also be done via sql/seed.sql) ---
-
-@bp.post("/sources")
-@require_admin_token
-def create_source():
-    b = request.get_json(silent=True) or {}
-    if not b.get("slug") or not b.get("name"):
-        return jsonify(error="slug and name are required"), 400
-    db = get_db()
-    cur = db.cursor()
-    cur.execute(
-        "INSERT INTO source (slug, name, description, ref_url_tpl) "
-        "VALUES (%s,%s,%s,%s) "
-        "ON DUPLICATE KEY UPDATE name=VALUES(name), description=VALUES(description), "
-        "ref_url_tpl=VALUES(ref_url_tpl)",
-        (b["slug"], b["name"], b.get("description"), b.get("ref_url_tpl")),
-    )
-    # If a write token was supplied, store its hash.
-    if b.get("api_token"):
-        cur.execute(
-            "UPDATE source SET api_token_hash=%s WHERE slug=%s",
-            (hash_token(b["api_token"]), b["slug"]),
-        )
-    db.commit()
-    return jsonify(slug=b["slug"]), 201
-
-
-@bp.post("/sources/<slug>/metrics")
-@require_admin_token
-def create_metrics(slug):
-    metrics = request.get_json(silent=True)
-    if not isinstance(metrics, list) or not metrics:
-        return jsonify(error="body must be a non-empty list of metrics"), 400
-    db = get_db()
-    cur = db.cursor()
-    cur.execute("SELECT source_id FROM source WHERE slug=%s", (slug,))
-    src = cur.fetchone()
-    if not src:
-        return jsonify(error=f"unknown source '{slug}'"), 404
-    for m in metrics:
-        cur.execute(
-            "INSERT INTO metric "
-            "(source_id, slug, label, unit, value_type, default_agg, category) "
-            "VALUES (%s,%s,%s,%s,%s,%s,%s) "
-            "ON DUPLICATE KEY UPDATE label=VALUES(label), unit=VALUES(unit), "
-            "value_type=VALUES(value_type), default_agg=VALUES(default_agg), "
-            "category=VALUES(category)",
-            (
-                src["source_id"],
-                m["slug"],
-                m.get("label", m["slug"]),
-                m.get("unit", ""),
-                m.get("value_type", "count"),
-                m.get("default_agg", "sum"),
-                m.get("category"),
-            ),
-        )
-    db.commit()
-    return jsonify(source=slug, metrics=len(metrics)), 201

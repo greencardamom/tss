@@ -145,9 +145,9 @@ Base: `https://tss.toolforge.org/api/v1`
 - `POST /sources/<slug>/rebuild-rollups` — rebuild this source's rollups (fast
   for small sources; for a large initial rebuild use the job below instead).
 
-**Admin (`Authorization: Bearer <TSS_ADMIN_TOKEN>`, optional — `seed.sql` does the same):**
-- `POST /sources`
-- `POST /sources/<slug>/metrics`
+**Registration** has no HTTP endpoint: sources and metrics are added with SQL
+(`sql/seed.sql`), and write tokens are set, rotated or revoked with
+`python/src/manage_tokens.py` on Toolforge.
 
 ---
 
@@ -660,5 +660,5 @@ SHA-256 hash is in the DB.
   commits.** When verifying a rebuild, give it a moment / re-check; don't
   `jobs delete` a job you just `--wait`-ed on until it's confirmed done.
 - **Adding a new source is data, not a migration:** register it in `source` +
-  `metric` (or via the admin API), give it a token, and POST events — no schema
+  `metric` (`sql/seed.sql`), give it a token (`manage_tokens.py rotate`), and POST events — no schema
   change. BooksUp was added exactly this way.
