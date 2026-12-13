@@ -716,13 +716,15 @@ toolforge jobs run monitor-once --image python3.11 --mount all --wait \
 `~/.config/tss/backfill_iabw.state`; re-running skips finished files. The uploader
 records byte offsets in `~/.config/tss/outbox_iabw.state`.
 
-**Tokens:** plaintext lives only in `~/.config/tss/token` (eventstreams; on both the tss
-tool and acre), `~/.config/tss/token_booksup` (booksup; tss tool), `~/.config/tss/token_iabotapi`
-(iabotapi; tss tool), `~/.config/tss/token_medic_iabotdb` / `~/.config/tss/token_medic_enwiki`
-(the medic sources; on slater), `~/.config/tss/token_arcstat` (arcstat; on acre), and
-`~/.config/tss/token_numberofurl` (numberofurl; on acre), `~/.config/tss/token_iabotdb_dumps`
-(iabotdb_dumps; on slater), mode 600, never in git. Only the
-SHA-256 hash is in the DB.
+**Tokens:** each plaintext token lives only on the host whose loader uses it, mode 600,
+never in git; the DB holds only its SHA-256 hash.
+- tss tool on Toolforge: `~/.config/tss/token_booksup`, `~/.config/tss/token_iabotapi`.
+- slater: `~/.config/tss/token` (eventstreams), `token_arcstat`, `token_medic_iabotdb`,
+  `token_medic_enwiki`, `token_numberofurl`, `token_iabotdb_dumps`.
+
+`manage_tokens.py rotate` writes the new token on Toolforge. For a slater source, copy it
+down (`ssh tools 'become tss cat …' > ~/.config/tss/…`), confirm the loader works, then
+delete the Toolforge copy (SCOPE-SECURITY N1, Dec 2026).
 
 ---
 
