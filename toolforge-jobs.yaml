@@ -46,3 +46,15 @@
   schedule: 30 2 * * *
   emails: onfailure
   retry: 3
+
+# backup-tss (2026-12, SCOPE-SECURITY P13): WMCS keeps no backups of ToolsDB. Daily dump of
+# source+metric+rollup, weekly (Sunday UTC) dump of event, read from the read-only replica into
+# ~/backups (newest 2 core, 1 event). slater pulls them off Toolforge at 03:05 local
+# (scripts/pull_tss_backup.sh). Sunday run takes ~4 min (event 526 MB gz, Dec 2026).
+- name: backup-tss
+  command: bash $HOME/www/scripts/backup_tss.sh >> $HOME/www/logs/backup_tss.log 2>&1
+  image: mariadb
+  mount: all
+  schedule: 20 6 * * *
+  emails: onfailure
+  timeout: 2400

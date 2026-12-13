@@ -286,6 +286,7 @@ for a full deployment. slater's crontab runs under tcsh, so redirects are `>>&`.
 | `35 4 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_arcstat.py --local-file /home/greenc/toolforge/arcstat/db/master.db >>& /home/greenc/repos/gh/tss/logs/arcstat.log` | Daily: re-post arcstat inventory from master.db (deferred) + trigger gauge rebuild. Sites update on their own cron throughout the day, often 1+/day. |
 | `5 5 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_numberofurl.py >>& /home/greenc/repos/gh/tss/logs/numberofurl.log` | Daily check: load the new monthly Commons snapshot from the local `datau.tab` (no-op if that snapshot date is already loaded) + gauge rebuild. |
 | `30 9 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_iabotdb_dumps.py >>& /home/greenc/repos/gh/tss/logs/iabotdb_dumps.log` | Daily check: post any new IABot-DB dump stats TSV from rabbit (no-op until a new dump lands, about every 45 days) + gauge rebuild. Runs after rabbit's 06:50 `iabotdb_dumpstats` job. |
+| `5 3 * * *` | `/home/greenc/repos/gh/tss/scripts/pull_tss_backup.sh >> /home/greenc/repos/gh/tss/logs/backup_pull.log` | Off-site copy of the database dumps made by the Toolforge job `backup-tss` (see Backups). stdout only goes to the log, so problems (failed copy, bad checksum, dumps too old) mail via MAILTO. |
 
 ```cron
 # TSS uploader — drain new eventstreams rows to TSS, 5 min after each cron-run cycle
@@ -300,6 +301,8 @@ for a full deployment. slater's crontab runs under tcsh, so redirects are `>>&`.
 5 5 * * * /home/greenc/repos/gh/tss/loaders/pull_numberofurl.py >>& /home/greenc/repos/gh/tss/logs/numberofurl.log
 # iabotdb_dumps IABot-DB dump stats (gauge) daily check (rabbit dumpstats TSVs -> TSS)
 30 9 * * * /home/greenc/repos/gh/tss/loaders/pull_iabotdb_dumps.py >>& /home/greenc/repos/gh/tss/logs/iabotdb_dumps.log
+# tss database dumps: off-site copy from Toolforge (stderr mails)
+5 3 * * * /home/greenc/repos/gh/tss/scripts/pull_tss_backup.sh >> /home/greenc/repos/gh/tss/logs/backup_pull.log
 ```
 The uploader holds a PID lockfile so runs never overlap.
 
@@ -310,6 +313,7 @@ The uploader holds a PID lockfile so runs never overlap.
 | `pull-booksup` | `0 2 * * *` | `onfailure` | Pull BooksUp's daily JSONL → TSS. Exits non-zero (→ email) if the source file is missing. |
 | `pull-iabotapi` | `30 2 * * *` | `onfailure` (`--retry 3`) | Pull the recent 2 months from the IABot API → TSS (live). Paced at 5/min. |
 | `monitor-tss` | `0 */4 * * *` | `onfailure` | Freshness check; emails if eventstreams stale >6h, or booksup/iabotapi >48h, or a source has no data. |
+| `backup-tss` | `20 6 * * *` | `onfailure` | Database dump to `~/backups` (image `mariadb`; see Backups). |
 
 ```bash
 # BooksUp daily pull (runs after BooksUp's own midnight stats job)
@@ -329,11 +333,16 @@ toolforge jobs run pull-iabotapi --image python3.11 --mount all \
 toolforge jobs run monitor-tss --image python3.11 --mount all \
   --schedule "0 */4 * * *" --emails onfailure --timeout 300 \
   --command '$HOME/www/python/venv/bin/python $HOME/www/python/src/monitor_tss.py >> $HOME/www/logs/monitor_tss.log 2>&1'
+
+# Daily database dump (see Backups)
+toolforge jobs run backup-tss --image mariadb --mount all \
+  --schedule "20 6 * * *" --emails onfailure --timeout 2400 \
+  --command 'bash $HOME/www/scripts/backup_tss.sh >> $HOME/www/logs/backup_tss.log 2>&1'
 ```
 
 ### Job definitions are declarative: `toolforge-jobs.yaml`
 
-The three jobs above are defined in `toolforge-jobs.yaml` in this repo. The `toolforge jobs run`
+The jobs above are defined in `toolforge-jobs.yaml` in this repo. The `toolforge jobs run`
 commands shown are the equivalent one-liners, kept for reference. To apply the file:
 
 ```bash
@@ -621,6 +630,59 @@ the gauge rebuild. Not freshness-monitored (new dumps are irregular).
 
 **Redeploy code:** `./tsssave.sh "message"` — commits, pushes to GitHub, pulls on
 Toolforge, restarts the webservice. (One-time clone in setup step 1 first.)
+
+**Token leak guard.** Everything in this directory is published: `tsssave.sh` and acre's
+nightly push both commit the whole tree. The git hooks on acre (`Fleetsync/githooks`,
+enabled for every repo by `core.hooksPath`) refuse a commit or push containing any value
+from acre's `~/scripts/secrets`. The tss write tokens are not stored there: they live only
+where their loaders run (`~/.config/tss/token*` on slater and on Toolforge), so the
+hooks cannot know their values. Instead this repo, and only this repo, has a shape check
+set in acre's `.git/config` (never pushed):
+
+```bash
+git config --add secretscan.pattern '[0-9a-fA-F]{64}'   # every write token is token_hex(32)
+```
+
+Any 64-hex-character string in a tracked file, or in a commit being pushed, blocks it and
+emails an alert naming the file (never the value). Copying the tokens to acre was
+considered and rejected: copies on a third host, kept current by hand or by a sync job,
+to protect a secret whose leak is undone by one `manage_tokens.py rotate`.
+If a real need for a 64-hex string in this repo arises (a checksum, say), write it
+differently or drop the setting with `git config --unset-all secretscan.pattern`.
+Check by hand: `python3 ~/repos/gh/Fleetsync/githooks/secretscan.py report ~/repos/gh/tss`.
+
+**Backups.** WMCS keeps no backups of ToolsDB and advises keeping them off Toolforge
+([ToolsDB help](https://wikitech.wikimedia.org/wiki/Help:Toolforge/ToolsDB), "Backups"). So:
+
+- The Toolforge job `backup-tss` (`scripts/backup_tss.sh`, 06:20 UTC) dumps `source`,
+  `metric` and `rollup` daily as `tss-core-DATE.sql.gz`, and `event` weekly (Sunday UTC)
+  as `tss-event-DATE.sql.gz`. It reads from the read-only replica, writes `~/backups` mode
+  600 with a `.sha256` per file, and keeps only the newest 2 core and 1 event dump there.
+  Run `bash ~/www/scripts/backup_tss.sh --event` (as a `mariadb`-image job) to force an
+  event dump.
+- slater (`scripts/pull_tss_backup.sh`, 03:05 local) copies new dumps to
+  `~/backups/tss`, checks each against its `.sha256`, keeps 7 core and 4 event dumps, and
+  mails (stderr) if a copy fails or the newest core dump is over 2 days old, or the
+  newest event dump over 8.
+- Sizes, Dec 2026: core 18 MB (12 s), event 526 MB (207 s, 47.3M rows). A test restore
+  of both into an empty MariaDB 10.6 took 41 s + 15 min and matched every row count.
+
+The rollups can be rebuilt from `event` (`rebuild_rollups.py`); `event` cannot be rebuilt
+from anything, which is why it is backed up too. The dumps hold `source.api_token_hash`,
+not tokens. The write tokens themselves are not backed up: a lost token file is replaced
+with `manage_tokens.py rotate` and a copy to the loader's host.
+
+Restore (into the tool's database, or a new empty one; core first):
+
+```bash
+zcat tss-core-DATE.sql.gz  | mariadb --defaults-file=~/replica.my.cnf -h tools.db.svc.wikimedia.cloud DBNAME
+zcat tss-event-DATE.sql.gz | mariadb --defaults-file=~/replica.my.cnf -h tools.db.svc.wikimedia.cloud DBNAME
+```
+
+Each dump drops and recreates its tables. Events posted after the event dump must be
+re-sent by their loaders (`ext_key` makes re-sending safe): `pull_iabotapi` re-sends 2
+months each run and `pull_medic_enwiki` 60 days; the IABW uploader can be rewound by its
+outbox state offsets (see step 7). Then rebuild rollups.
 
 **Rebuild rollups for a source** (set-based, fast; run as a job to avoid the HTTP
 timeout on large sources):
