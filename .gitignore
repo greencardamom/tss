@@ -15,3 +15,6 @@ python/venv/
 
 # Private security tracker: kept on disk, never published
 SCOPE-SECURITY.md
+
+# Security review report and the response to it: kept on disk, never published
+docs/security-*
