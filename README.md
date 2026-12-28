@@ -740,3 +740,9 @@ delete the Toolforge copy (SCOPE-SECURITY N1, Dec 2026).
 - **Adding a new source is data, not a migration:** register it in `source` +
   `metric` (`sql/seed.sql`), give it a token (`manage_tokens.py rotate`), and POST events — no schema
   change. BooksUp was added exactly this way.
+
+---
+
+## License
+
+Code is GPL-3.0; documentation is CC BY-SA 4.0. See [LICENSE.md](LICENSE.md).
