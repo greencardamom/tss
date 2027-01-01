@@ -699,7 +699,8 @@ Toolforge, restarts the web service. (One-time clone in setup step 1 first.)
 
 **Web service:** a Toolforge webservice job named `webservice` (see `toolforge-jobs.yaml`).
 Restart it with `become tss bash /data/project/tss/www/scripts/restart_web.sh`, which `tsssave.sh` and
-`monitor_tss.awk` (acre) also use. It handles the older `webservice` command's setup too,
+`monitor_tss.awk` (acre) also use. A restart, so every deploy, takes the site down for about
+30 seconds (measured 2027-01-01): a job stops the old pod before starting the new one. The script handles the older `webservice` command's setup too,
 which Toolforge is retiring ([T431421](https://phabricator.wikimedia.org/T431421)). To switch
 from that to the job: `webservice stop`, then the `load` command in setup step 5. To go back:
 `toolforge jobs delete webservice`, then `webservice python3.11 start`.

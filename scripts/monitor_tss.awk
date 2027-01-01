@@ -90,7 +90,7 @@ BEGIN {
   # The web pod is tss-* (old webservice) or webservice-* (webservice job). Never just the
   # first pod listed: the scheduled jobs' pods (backup-tss-*, monitor-tss-*) sort before it.
   Cfg["pod_re"]             = "^pod/(tss|webservice)-"
-  Cfg["post_restart_sleep"] = 20
+  Cfg["post_restart_sleep"] = 45         # a webservice job is down ~30s in a restart (old pod stops first)
   Cfg["backoff_sleep"]      = 30
 
   MONLOG = "/home/greenc/scripts/monitor_tss.log"
