@@ -6,7 +6,7 @@
 #
 #   Two-layer check, and the remediation differs by layer:
 #     TSS_*  = the webservice/pod itself is down (web UI or /health) -> recycling the
-#              pod can help: webservice restart, then forceful kubectl delete pod.
+#              pod can help: scripts/restart_web.sh, then forceful kubectl delete pod.
 #     DB_*   = tss is alive but a ToolsDB-backed read (/api/v1/sources) is failing ->
 #              the fault is the data backend; recycling a healthy pod is futile, so
 #              LEAVE IT ALONE and just page (every cycle, by design).
@@ -86,6 +86,10 @@ BEGIN {
 
   # Self-heal (SSH to the tools bastion). 0 = alert-only.
   Cfg["restart_enabled"]    = 1
+  Cfg["restart_cmd"]        = "become tss bash /data/project/tss/www/scripts/restart_web.sh"
+  # The web pod is tss-* (old webservice) or webservice-* (webservice job). Never just the
+  # first pod listed: the scheduled jobs' pods (backup-tss-*, monitor-tss-*) sort before it.
+  Cfg["pod_re"]             = "^pod/(tss|webservice)-"
   Cfg["post_restart_sleep"] = 20
   Cfg["backoff_sleep"]      = 30
 
@@ -110,11 +114,11 @@ BEGIN {
 
   # --- STRIKE 2: remediate (remote restart, exit-checked, one retry) ----
   log_event("WARNING", "Attempting remote webservice restart...", MONLOG)
-  out = remote_run("become tss webservice restart")
+  out = remote_run(Cfg["restart_cmd"])
   log_event(RemoteRC == 0 ? "INFO" : "WARNING", "webservice restart exit=" RemoteRC " -- " out, MONLOG)
   if (RemoteRC != 0) {                          # transient bastion/control-plane failure -> retry once
     system("sleep " Cfg["recheck_sleep"])
-    out = remote_run("become tss webservice restart")
+    out = remote_run(Cfg["restart_cmd"])
     log_event(RemoteRC == 0 ? "INFO" : "WARNING", "webservice restart retry exit=" RemoteRC " -- " out, MONLOG)
   }
   system("sleep " Cfg["post_restart_sleep"])
@@ -123,7 +127,7 @@ BEGIN {
   # --- STRIKE 3: force a pod recreation if the restart did not take -----
   if (status != "HEALTHY") {
     log_event("WARNING", "Still unhealthy (" status ") after restart; forcing pod delete...", MONLOG)
-    pod = remote_run("become tss kubectl get pods -o name 2>/dev/null | head -1")
+    pod = remote_run("become tss kubectl get pods -o name 2>/dev/null | grep -E \"" Cfg["pod_re"] "\" | head -1")
     if (pod ~ /^pod\//) {
       out = remote_run("become tss kubectl delete " pod)
       log_event(RemoteRC == 0 ? "INFO" : "WARNING", "kubectl delete " pod " exit=" RemoteRC " -- " out, MONLOG)
@@ -169,14 +173,14 @@ function trigger_escalation(final_status, Cfg, kind, MONLOG,    endtime, body, s
     body = body "  sources: " Cfg["backend_url"] "\n\n"
     if (Cfg["restart_enabled"] == 1) {
       body = body "Remediation attempted (exit codes + output in " MONLOG "):\n"
-      body = body "  1. become tss webservice restart (retried once on non-zero exit)\n"
+      body = body "  1. " Cfg["restart_cmd"] " (retried once on non-zero exit)\n"
       body = body "  2. forceful become tss kubectl delete <pod> (if still unhealthy)\n"
       body = body "Confirmed down (" Cfg["confirm_tries"] " probes); both steps ran; still down after "
       body = body Cfg["post_restart_sleep"] "s + " Cfg["backoff_sleep"] "s rechecks.\n\n"
     } else {
       body = body "Auto-restart disabled (alert-only); no remediation attempted.\n\n"
     }
-    body = body "Check: become tss `webservice status` / `webservice logs` / `kubectl get pods`,\n"
+    body = body "Check: become tss `toolforge jobs list` / `toolforge jobs logs webservice` / `kubectl get pods`,\n"
     body = body "recent deploy, or NFS quota.\n"
     subj = "TSS WEBSERVICE DOWN (" final_status ")"
     log_event("FAILED", "tss down: " final_status, MONLOG)

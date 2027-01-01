@@ -1,8 +1,10 @@
-# toolforge-jobs.yaml - declarative definition of the tss tool's scheduled jobs.
+# toolforge-jobs.yaml - declarative definition of the tss tool's jobs and web service.
 #
 # Apply with:   become tss toolforge jobs load $HOME/www/toolforge-jobs.yaml
-#   NOTE: `load` FLUSHES ALL JOBS first, then recreates from this file. Any one-off
-#   job running at the time is killed, so check `toolforge jobs list` before loading.
+#   One job only: add --job NAME.
+#   NOTE: `load` updates the jobs listed here and leaves others alone (read in the jobs
+#   client, 2027-01; its help text still says it flushes everything first, as it once did).
+#   It stops at the first error, so the web service is last.
 # Inspect with: become tss toolforge jobs dump
 #
 # Keeping this in the repo means the job definitions are version-controlled rather than
@@ -58,3 +60,15 @@
   schedule: 20 6 * * *
   emails: onfailure
   timeout: 2400
+
+# The web service (the dashboard and API at tss.toolforge.org), as a webservice job: replaces
+# `webservice python3.11 start`, which Toolforge is retiring (phab T431421). Name, command
+# and port 8000 come from the image's defaults. Only one web service can exist per tool, so
+# this fails while the old one is running: `webservice stop` first. Restart it with
+# scripts/restart_web.sh. mem and cpu are what the old web service had.
+- name: webservice
+  image: python3.11
+  webservice: true
+  mount: all
+  mem: 512Mi
+  cpu: "0.5"

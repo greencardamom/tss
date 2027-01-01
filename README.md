@@ -253,8 +253,8 @@ mode 600 — same pattern as eventstreams in step 6/7).
 
 ### 5. Start the webservice
 ```bash
-webservice python3.11 start
-webservice status
+toolforge jobs load $HOME/www/toolforge-jobs.yaml --job webservice
+toolforge jobs show webservice
 curl https://tss.toolforge.org/api/v1/health     # {"status":"ok"}
 ```
 
@@ -373,8 +373,10 @@ commands shown are the equivalent one-liners, kept for reference. To apply the f
 become tss toolforge jobs load $HOME/www/toolforge-jobs.yaml
 ```
 
-`load` **flushes every job first**, then recreates from the file -- so a one-off job running at
-that moment is killed. Check `toolforge jobs list` before loading. `toolforge jobs dump` reads
+`load` updates the jobs in the file and leaves others alone (its help text still says it
+flushes every job first, as it once did). Add `--job NAME` to load just one. It stops at the
+first error. The file also defines the web service, as the job `webservice`.
+`toolforge jobs dump` reads
 the LIVE cluster, so if dump and the file disagree, reconcile deliberately rather than assuming
 the file is what is running.
 
@@ -693,7 +695,14 @@ the gauge rebuild. Not freshness-monitored (new dumps are irregular).
 ## Operations
 
 **Redeploy code:** `./tsssave.sh "message"` — commits, pushes to GitHub, pulls on
-Toolforge, restarts the webservice. (One-time clone in setup step 1 first.)
+Toolforge, restarts the web service. (One-time clone in setup step 1 first.)
+
+**Web service:** a Toolforge webservice job named `webservice` (see `toolforge-jobs.yaml`).
+Restart it with `become tss bash /data/project/tss/www/scripts/restart_web.sh`, which `tsssave.sh` and
+`monitor_tss.awk` (acre) also use. It handles the older `webservice` command's setup too,
+which Toolforge is retiring ([T431421](https://phabricator.wikimedia.org/T431421)). To switch
+from that to the job: `webservice stop`, then the `load` command in setup step 5. To go back:
+`toolforge jobs delete webservice`, then `webservice python3.11 start`.
 
 **Token leak guard.** Everything in this directory is published: `tsssave.sh` and acre's
 nightly push both commit the whole tree. The git hooks on acre (`Fleetsync/githooks`,

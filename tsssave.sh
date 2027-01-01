@@ -7,7 +7,7 @@
 #   3. on Toolforge (/data/project/tss/www, anonymous https fetch): fast-forward to the exact
 #      commit acre pushed, and refuse if GitHub's main is anything else (SCOPE-SECURITY P8:
 #      only what passed acre's secretscan hooks is deployed, never a commit pushed elsewhere)
-#   4. webservice restart
+#   4. restart the web service (scripts/restart_web.sh)
 #
 # Usage:
 #   ./tsssave.sh                  # commit everything + push + deploy (auto msg)
@@ -73,8 +73,8 @@ if [ "$got" != "$SHA" ]; then
 fi
 git merge -q --ff-only "$SHA"
 echo "    deployed $(git rev-parse --short HEAD)"
-# restart if already running; otherwise bring it up for the first time
-webservice restart || webservice python3.11 start
+# restarts it, or starts it if there is none
+bash scripts/restart_web.sh < /dev/null
 REMOTE
 } | ssh -o BatchMode=yes -o ConnectTimeout=30 tools 'become tss bash -s'
 
