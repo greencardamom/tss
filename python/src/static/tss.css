@@ -40,6 +40,7 @@ body {
 .apisrc { margin: 4px 0; }
 .apisrc summary { cursor: pointer; padding: 2px 0; }
 .apisrc table { margin: 4px 0 10px 18px; }
+.apidesc { margin: 4px 0 4px 18px; max-width: 75ch; }
 main { padding: 16px 20px; }
 
 #controls {

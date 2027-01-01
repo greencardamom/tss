@@ -292,7 +292,7 @@
   "api.write.h": "Writing data",
   "api.write": "Each source sends its data with <code>POST /api/v1/events</code>, authorised by a token that belongs to that source (<code>Authorization: Bearer …</code>). Tokens are issued by the maintainer; reading never needs one. The write format and the loaders are documented in the <a href='https://github.com/greencardamom/tss#api-v1'>project README</a>.",
   "api.sources.h": "Sources and metrics",
-  "api.sources.note": "Read live from <code>/api/v1/catalog</code>. Click a source to see its metric slugs.",
+  "api.sources.note": "Read live from <code>/api/v1/catalog</code>. Click a source to see its description and metric slugs.",
   "api.metrics": "metrics",
   "api.col.metric": "Metric",
   "api.col.label": "Label",

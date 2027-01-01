@@ -3,7 +3,8 @@
  *  - the "Try it" links: each a.apiex has a data-tpl path with {source}
  *    {metric} {date} placeholders, replaced by a real source/metric that has
  *    data (and the latest day with data, for /events);
- *  - the Sources and metrics section, one collapsible table per source.
+ *  - the Sources and metrics section: per source, its description (from /sources)
+ *    and a collapsible table of its metrics.
  * Text comes from TSS.i18n (messages/<lang>.json), like tss.js. */
 (function () {
   "use strict";
@@ -58,6 +59,13 @@
     return d.toISOString().slice(0, 10);
   }
 
+  // Descriptions are extra: if /sources fails, the metric tables are still drawn.
+  var descs = api("/sources").then(function (list) {
+    var d = {};
+    list.forEach(function (s) { d[s.slug] = s.description; });
+    return d;
+  }).catch(function () { return {}; });
+
   api("/catalog").then(function (groups) {
     // one entry per source (groups.json may split a source into several groups)
     var bySrc = {}, order = [];
@@ -68,7 +76,7 @@
       });
     });
     fillExamples(groups);
-    drawSources(order, bySrc);
+    return descs.then(function (d) { drawSources(order, bySrc, d); });
   }).catch(function (e) {
     document.getElementById("apisources").textContent = String(e);
   });
@@ -99,7 +107,7 @@
       }).catch(function () {});
   }
 
-  function drawSources(order, bySrc) {
+  function drawSources(order, bySrc, descs) {
     var host = document.getElementById("apisources");
     host.textContent = ""; host.className = "";
     order.sort().forEach(function (slug) {
@@ -109,6 +117,7 @@
         el("code", { text: slug }), " — " + t("source." + slug, slug) + " ",
         el("span", { "class": "muted", text: "(" + t("ui.house." + s.house, s.house).replace(/\s*\(.*\)$/, "") +
           ", " + s.metrics.length + " " + t("api.metrics", "metrics") + ")" })));
+      if (descs[slug]) det.appendChild(el("p", { "class": "apidesc", text: descs[slug] }));
       var table = el("table", { "class": "grid apimetrics" });
       table.appendChild(el("thead", {}, el("tr", {},
         el("th", { text: t("api.col.metric", "Metric") }),

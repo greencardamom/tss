@@ -147,7 +147,7 @@ INSERT INTO source (slug, name, description, ref_url_tpl)
 VALUES (
     'medic_iabotdb',
     'WaybackMedic — IABot DB',
-    'Per-day counts of WaybackMedic''s updates to the IABot DB (archive add/modify/delete + URL status changes); since 2016.',
+    'Per-day counts of WaybackMedic''s updates to the IABot DB since 2016: archive add/modify/delete, URL status changes and (since December 2026) new records. Each records_added is also counted in set_permadead or set_paywall, so do not add them together.',
     NULL
 )
 ON DUPLICATE KEY UPDATE
@@ -246,7 +246,7 @@ INSERT INTO source (slug, name, description, ref_url_tpl)
 VALUES (
     'medic_intl',
     'WaybackMedic — other wikis',
-    'Per-wiki, per-day counts of WaybackMedic''s edits on wikis other than English Wikipedia (links moved to new URLs, url-status changes, dead-link tags, pages edited); since December 2026.',
+    'Per-wiki, per-day counts of WaybackMedic''s edits on wikis other than English Wikipedia, since December 2026. A website''s edits are added once it is finished on all wikis, under their original dates, so counts for past days can change.',
     NULL
 )
 ON DUPLICATE KEY UPDATE
