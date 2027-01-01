@@ -447,7 +447,8 @@ Wikipedia**, one `rabbit:/home/greenc/sharedNFS/medic/meta/<name>.<range>/` dire
 per project. A project is "finished" exactly when `discovered.orig` exists (the push
 script writes it only after edits land on enwiki); that file's mtime (falling back to
 `Documentation`'s) is the event date. Fifteen global metrics are computed straight from
-each project's logs — the SAME numbers the per-project tcsh `stats` script reports:
+each project's logs — the same numbers the per-project tcsh `stats` script reports, except
+`links_moved`:
 
 | metric | from | available since |
 |---|---|---|
@@ -460,7 +461,7 @@ each project's logs — the SAME numbers the per-project tcsh `stats` script rep
 | `deadlink_removed` | `grep -c 'removed dead link' urlchanger` | 2024-04-12 |
 | `deadlink_added` | `grep -Ec 'urlchangerL[.](4\|6)[A-Za-z]?$' urlchanger` (no domain grep: urlchangerL rows are domain-limited at log time) | 2019-11-16 |
 | `metadata_changed` | `grep -Ec 'urlchanger5[.](4\|6)$' urlchanger` | 2020-05-03 |
-| `links_moved` | sum of 6 `syslog` `urlchanger7.1.NN{A,B,I,H,D,F}` counts (= `stats`'s `convi`; `normal` is `[1-9]B`, excluding `7.1.0B`), plus — only in projects with no `7.1.N<CAPITAL>` row — old-form `Redirect found … urlchanger7.1[.N[a-z]]` moves, counted in `syslog`, else `urlchanger`, never both | 2019-11-08 |
+| `links_moved` | URL replacements in `syslog` (see **Moves** below) | 2018-11-19 |
 | `soft404_resolved` | `grep -Ec 'urlchanger7.1.[0-9]{1,2}(T\|S)' syslog` | 2024-07-17 |
 | `refs_converted` | `grep -Ec 'llmconv1[.][12]$' logllmconv` | `logllmconv` present |
 | `usurped` | `grep -Ec 'fixiats20[.][1246]' logiats` | 2020-06-16 |
@@ -470,7 +471,8 @@ each project's logs — the SAME numbers the per-project tcsh `stats` script rep
 **Reactive vs proactive** (the iabotapi terms). Each `newialink` row is
 `article----wurl ---- location ---- tags`; `tags` is space-separated and `reactive` or
 `proactive`. Old rows have no tags field and are reactive; `newaltarch` has its own
-format and is always reactive. Proactive archives were not logged before tagging (41
+format and is always reactive. A replacement whose new URL is an archive (see **Moves**) is
+also an archive added, and reactive, unless one of those two files already lists it. Proactive archives were not logged before tagging (41
 closed projects were backfilled on 2026-11-25), so `archives_proactive` starts
 2026-09-25 (the first finished projects with proactive rows). From then on an untagged
 project is a real 0: only a module rebuilt from the SKELETON after 2026-11-25 writes
@@ -484,6 +486,22 @@ two (medic tries the mapped URL before following the old URL's own redirect), so
 not counted as a dead-link fix.
 Make-live (a cs12 step that undoes a medic error or prepares a cite for later work) is
 not work done and is not counted; `status_to_live` excludes the url-status rows it writes.
+
+**Moves** (rules since 2027-01-01). `links_moved` counts `syslog` rows `article----old ---- new
+---- … ---- id` whose id is a step that writes the new URL into the article: `urlchanger` 1.1,
+4.1, 8.1 (cite, square link, bare), 10.1, 11.3, 19.1 (official website, one-off templates,
+match report) and 2.1, 2.1.1, 2.3, 3.1, 5.1, 5.1b, 5.3 (a citation whose archive was replaced
+along with the URL). Each article + old + new counts once per project:
+- old and new identical: not counted;
+- new is an archive and old is not: an archive added, never a move;
+- everything else is a move, http→https and one archive address to another (Pandora) included.
+
+It used to count the `7.1.x` lookup rows ("Redirect found", "Found 200"; `stats`'s `convi`).
+Those missed every project that maps old to new by rule or table (most of 2018-2024, e.g.
+`factfinder`), and counted links that were only looked up: working links left alone
+(`deadlinecom2`: 109,038 of 113,408) and redirects found but not used. So `links_moved` no
+longer equals `convi`. A new step that writes URLs under another id must be added to the
+loader's list.
 
 **Start dates:** each id- or text-matched metric has a start date in the loader's
 `START` table, with a one-line reason for each. Before it nothing is sent (a gap on the

@@ -6,7 +6,7 @@ English Wikipedia in per-project directories under
 `rabbit:/home/greenc/sharedNFS/medic/meta/<name>.<range>/`. The per-project tcsh
 `stats` script reports the headline numbers. Rather than run `stats` (it needs
 sheep-only softredir rulesets + a per-project arg, and the oldest projects predate
-`stats` entirely), we compute the SAME numbers straight from each project's logs.
+`stats` entirely), we compute the same numbers (except links_moved) straight from each project's logs.
 
 Where the compute happens: ONE `ssh rabbit bash -s` stream runs a tiny script over
 rabbit's LOCAL disk (fast) and returns one compact summary line per project. The
@@ -18,6 +18,7 @@ the lesson from the iabotapi/iabotdb work.)
 Metric  <- file / computation (matches the `stats` script's variables):
   pages_edited        <- wc -l discovered.orig                          (disci)
   archives_added      <- wc -l newialink + wc -l newaltarch             (nai)
+                         + URLs replaced by an archive that neither file lists
   archives_proactive  <- newialink rows split on " ---- " with 3+ fields whose
                          last field holds the tag "proactive" (archive added to a
                          live link)
@@ -28,11 +29,9 @@ Metric  <- file / computation (matches the `stats` script's variables):
                          intermediary step - undoing a medic error or preparing a
                          cite for later work - not counted as work done anywhere)
   status_to_dead      <- grep -c 'url-status dead' urlchanger           (urlsdi)
-  links_moved         <- sum of 6 syslog 'urlchanger7.1.NN{A,B,I,H,D,F}' counts
-                         (convi); normal-redirects is [1-9]B not [0-9]B ("Don't
-                         count 7.1.0B not redirects"). PLUS, only for projects
-                         with no 7.1.N<CAPITAL> row, old-form "Redirect found"
-                         moves (syslog, else urlchanger; never both)
+  links_moved         <- distinct article+old+new URL replacements in syslog, old and new
+                         different, new not an archive unless old is one too. Not the
+                         7.1.x lookup rows (stats's convi). See the note in REMOTE
   soft404_resolved    <- grep -Ec 'urlchanger7.1.[0-9]{1,2}(T|S)' syslog (soft404i)
   refs_converted      <- grep -Ec 'llmconv1[.][12]$' logllmconv          (llmconvi)
   usurped             <- grep -Ec 'fixiats20[.][1246]' logiats            (usurpi)
@@ -144,33 +143,53 @@ fi
     sub=$(grep -Ec 'urlchangerSUB[.](4|6)$' "$dir/urlchanger")
   fi
 
-  moved="-"; s404="-"
+  # URL replacements: syslog rows "article----old ---- new ---- [message ----] id" whose
+  # id is a step that writes the new URL into the article. Distinct article+old+new:
+  #   old == new                        -> not counted
+  #   new is an archive, old is not     -> archive added (arcnew), unless newialink or
+  #                                        newaltarch already lists it for that article
+  #   anything else                     -> link moved (http->https and archive->archive too)
+  # An archived old URL is compared by the URL inside it, so one move logged for both the
+  # url and its archive counts once, and dropping an archive is not a move.
+  # NOT the 7.1.x "Redirect found"/"Found 200" rows: those are lookups, logged even when
+  # nothing was changed, and projects that map old to new by rule never log them.
+  moved="-"; s404="-"; arcnew=0
   if [ -e "$dir/syslog" ]; then
-    r=$(grep -Ec 'urlchanger7.1.[0-9]{1,2}A' "$dir/syslog")
-    n=$(grep -Ec 'urlchanger7.1.[1-9]{1,2}B' "$dir/syslog")
-    i=$(grep -Ec 'urlchanger7.1.[0-9]{1,2}I' "$dir/syslog")
-    g=$(grep -Ec 'urlchanger7.1.[0-9]{1,2}H' "$dir/syslog")
-    c=$(grep -Ec 'urlchanger7.1.[0-9]{1,2}D' "$dir/syslog")
-    f=$(grep -Ec 'urlchanger7.1.[0-9]{1,2}F' "$dir/syslog")
-    moved=$((r + n + i + g + c + f))
+    read -r moved arcnew < <(LC_ALL=C grep -aE ' ---- urlchanger(1[.]1|4[.]1|8[.]1|10[.]1|11[.]3|19[.]1|2[.]1|2[.]1[.]1|2[.]3|3[.]1|5[.]1|5[.]1b|5[.]3)$' "$dir/syslog" | LC_ALL=C awk -v D="$dir" '
+      function load(f,   l, i, a) {
+        while ((getline l < f) > 0) {
+          i = index(l, "----"); if (!i) continue
+          a = substr(l, 1, i - 1); logged[a] = logged[a] "\n" l
+        }
+      }
+      function isarc(u) { return u ~ ARC }
+      function inner(u,   v) {
+        v = u
+        if (isarc(u) && match(substr(u, 9), /(https?|ftp):\/\//)) v = substr(u, 8 + RSTART)
+        return v
+      }
+      BEGIN {
+        ARC = "^(https?:)?//(web[.]archive[.]org|archive[.](today|is|org|ph|fo|li|md|vn)|(www[.])?webcitation[.]org|(webarchive|pandora)[.]nla[.]gov[.]au|ghostarchive[.]org|perma[.]cc)/"
+        load(D "/newialink"); load(D "/newaltarch")
+      }
+      {
+        i = index($0, "----"); a = substr($0, 1, i - 1)
+        split(substr($0, i + 4), x, " ---- "); old = x[1]; new = x[2]
+        if (new !~ /^(https?:|ftp:)?\/\// || old == new) next
+        if (isarc(new) && !isarc(old)) {
+          if (((a, old, new) in seen) || index(logged[a], old) || index(logged[a], new)) next
+          seen[a, old, new] = 1; arc++; next
+        }
+        if (!isarc(new)) old = inner(old)
+        if (old == new || ((a, old, new) in seen)) next
+        seen[a, old, new] = 1; mv++
+      }
+      END { print mv + 0, arc + 0 }')
     s404=$(grep -Ec 'urlchanger7.1.[0-9]{1,2}(T|S)' "$dir/syslog")
   fi
-
-  # Old-form moves (before the 7.1 letter codes): "Redirect found: check it out" /
-  # "WM Redirect found..." / "Redirect found del .asp" with id urlchanger7.1[.N[a-z]].
-  # Only for a project with NO urlchanger7.1.N<CAPITAL> row in syslog. Count in
-  # syslog; if that gives 0, count in urlchanger instead - never add the two, both
-  # logs hold the same move. Other 7.1 messages (Redirect to home/soft-404) are not moves.
-  OLDRE=' ---- (WM )?Redirect found[^-]* ---- urlchanger7[.]1([.][0-9]+[a-z]?)?$'
-  if [ -e "$dir/syslog" ] || [ -e "$dir/urlchanger" ]; then
-    newform=0; old=0
-    [ -e "$dir/syslog" ] && newform=$(grep -Ec 'urlchanger7[.]1[.][0-9]+[A-Z]' "$dir/syslog")
-    if [ "$newform" -eq 0 ]; then
-      [ -e "$dir/syslog" ] && old=$(grep -Ec "$OLDRE" "$dir/syslog")
-      [ "$old" -eq 0 ] && [ -e "$dir/urlchanger" ] && old=$(grep -Ec "$OLDRE" "$dir/urlchanger")
-    fi
-    [ "$moved" = "-" ] && moved=0
-    moved=$((moved + old))
+  if [ "$arcnew" -gt 0 ]; then
+    [ "$arch" = "-" ] && { arch=0; areact=0; apro=0; }
+    arch=$((arch + arcnew)); areact=$((areact + arcnew))
   fi
 
   llm="-"; [ -e "$dir/logllmconv" ] && llm=$(grep -Ec 'llmconv1[.][12]$' "$dir/logllmconv")
@@ -201,8 +220,8 @@ START = {
     "deadlink_added":   "2019-11-16",
     # first 5.4 row; pre-2024 matches are "remove stray domain in work.etc field" (metadata): danish, 2020-05-03
     "metadata_changed": "2020-05-03",
-    # first finished project (by date) with an old-form move row ("Redirect found ... urlchanger7.1"): msnbc.0051-0150, 2019-11-08
-    "links_moved":      "2019-11-08",
+    # first finished project (by date) with URL replacement rows in syslog: amnestyre1.01-66
+    "links_moved":      "2018-11-19",
     # first 7.1 T/S soft-404 row in syslog: espngocom, 2024-07-17
     "soft404_resolved": "2024-07-17",
     # first finished projects with proactive rows (thehinducom2 passA/passC); the controller
