@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Tarb Stats Server (TSS) — seed data
--- Registers sources (eventstreams, booksup, iabotapi, medic_iabotdb, medic_enwiki)
--- and their metrics.
+-- Registers sources (eventstreams, booksup, iabotapi, medic_iabotdb, medic_enwiki,
+-- medic_intl) and their metrics.
 -- Sources are named after the API/service the data comes FROM.
 --
 -- Re-runnable: every INSERT uses ON DUPLICATE KEY UPDATE, so running this again
@@ -140,6 +140,8 @@ ON DUPLICATE KEY UPDATE
 --   status metric. Bucketed by the project-name date in each line's IMPID.
 --   Non-modifyurl/unparseable lines are trapped (logged) by the adapter, not
 --   stored. "permadead"/"permalive" = IABot's blacklist(6)/whitelist(7).
+--   records_added = urls new to IABot, inserted by MedicI (pull_medic_intl_iabotdb.py);
+--   each also counts under the status it was given.
 -- ----------------------------------------------------------------------------
 INSERT INTO source (slug, name, description, ref_url_tpl)
 VALUES (
@@ -164,7 +166,8 @@ INSERT INTO metric (source_id, slug, label, unit, value_type, default_agg, categ
     (@med, 'set_alive',      'Set alive',            'urls', 'count', 'sum', 'Status'),
     (@med, 'set_paywall',    'Set paywall',          'urls', 'count', 'sum', 'Status'),
     (@med, 'set_permadead',  'Set permadead',        'urls', 'count', 'sum', 'Status'),
-    (@med, 'set_permalive',  'Set permalive',        'urls', 'count', 'sum', 'Status')
+    (@med, 'set_permalive',  'Set permalive',        'urls', 'count', 'sum', 'Status'),
+    (@med, 'records_added',  'Records added',        'urls', 'count', 'sum', 'Records')
 ON DUPLICATE KEY UPDATE
     label       = VALUES(label),
     unit        = VALUES(unit),
@@ -224,6 +227,42 @@ INSERT INTO metric (source_id, slug, label, unit, value_type, default_agg, categ
     (@mew, 'metadata_changed',    'Citation metadata changed', 'refs',  'count', 'sum', 'Citations'),
     (@mew, 'templates_converted', 'Templates converted',       'templates', 'count', 'sum', 'Citations'),
     (@mew, 'access_status_added', 'Access status added',       'refs',  'count', 'sum', 'Citations')
+ON DUPLICATE KEY UPDATE
+    label       = VALUES(label),
+    unit        = VALUES(unit),
+    value_type  = VALUES(value_type),
+    default_agg = VALUES(default_agg),
+    category    = VALUES(category);
+
+
+-- ----------------------------------------------------------------------------
+-- Source: medic_intl  (MedicI, WaybackMedic's international version: its edits on
+--   every wiki except enwiki; entity = dbname). One event per project (a domain on
+--   one wiki) and metric, dated by the project's first push, loaded once the domain
+--   has closed. Its IABot-DB work is in medic_iabotdb, not here. MedicI does less
+--   than Medic: what it can't do has no metric. Since 2026-12.
+-- ----------------------------------------------------------------------------
+INSERT INTO source (slug, name, description, ref_url_tpl)
+VALUES (
+    'medic_intl',
+    'WaybackMedic — other wikis',
+    'Per-wiki, per-day counts of WaybackMedic''s edits on wikis other than English Wikipedia (links moved to new URLs, url-status changes, dead-link tags, pages edited); since December 2026.',
+    NULL
+)
+ON DUPLICATE KEY UPDATE
+    name        = VALUES(name),
+    description = VALUES(description),
+    ref_url_tpl = VALUES(ref_url_tpl);
+
+SET @min = (SELECT source_id FROM source WHERE slug = 'medic_intl');
+
+INSERT INTO metric (source_id, slug, label, unit, value_type, default_agg, category) VALUES
+    (@min, 'pages_edited',      'Pages edited',           'pages', 'count', 'sum', 'Pages'),
+    (@min, 'links_moved',       'Links moved to new URL', 'links', 'count', 'sum', 'Links'),
+    (@min, 'status_to_live',    'Switched dead -> live',  'links', 'count', 'sum', 'Status'),
+    (@min, 'status_live_added', 'Live status added',      'links', 'count', 'sum', 'Status'),
+    (@min, 'status_to_dead',    'Switched live -> dead',  'links', 'count', 'sum', 'Status'),
+    (@min, 'deadlink_added',    '{{dead link}} added',    'links', 'count', 'sum', 'Tags')
 ON DUPLICATE KEY UPDATE
     label       = VALUES(label),
     unit        = VALUES(unit),

@@ -18,6 +18,8 @@ Sources are named after the API/service the data comes from:
   delete + URL status changes) from medic's logs (2017→).
 - **medic_enwiki** — WaybackMedic's link repairs on English Wikipedia (15 metrics, incl.
   reactive vs proactive archives), computed from medic's logs (2015→).
+- **medic_intl** — WaybackMedic's edits on every other wiki, per wiki (6 metrics), computed
+  from the logs of MedicI, its international version (2026-12→).
 - **arcstat** — archive-URL *inventory* per-site (~66 largest) monthly (2019→).
 - **numberofurl** — archive-URL *inventory* across **all** Wikimedia wikis (~850) monthly since (Oct 2025→).
 - **iabotdb_dumps** — "Internet Archive Bot DB stats": point-in-time levels of the IABot URL
@@ -75,6 +77,9 @@ loaders/                  (clients/adapters; stdlib only)
   sync_medic_iabotdb.sh   slater cron: rsync iabget.done from rabbit + ingest new projects
   pull_medic_enwiki.py    WaybackMedic enwiki-repair stats: remote-ssh compute on rabbit
                           (no file transfer), dry-run + --since-days, checkpointed
+  pull_medic_intl.py      MedicI's edits per wiki (not enwiki): remote-ssh compute on rabbit,
+                          finished domains only; dry-run, re-sends changed projects
+  pull_medic_intl_iabotdb.py  MedicI's IABot-DB inserts + set-alive -> medic_iabotdb; dry-run
   pull_arcstat.py         archive-URL inventory (GAUGE) from quepasa's master.db:
                           posts deferred + triggers gauge rebuild; dry-run
   pull_numberofurl.py     external-URL inventory (GAUGE) from the Commons .tab page:
@@ -242,7 +247,7 @@ $MY "$DB" -e "UPDATE source SET api_token_hash='$(printf %s "$TOK"|sha256sum|cut
 printf %s "$TOK" > ~/.config/tss/token_iabotapi; chmod 600 ~/.config/tss/token_iabotapi
 ```
 
-The medic sources (`medic_iabotdb`, `medic_enwiki`) are loaded from `slater`, so their
+The medic sources (`medic_iabotdb`, `medic_enwiki`, `medic_intl`) are loaded from `slater`, so their
 tokens live there too (issue on Toolforge, copy down to `~/.config/tss/token_medic_*` on slater,
 mode 600 — same pattern as eventstreams in step 6/7).
 
@@ -297,6 +302,8 @@ for a full deployment. slater's crontab runs under tcsh, so redirects are `>>&`.
 | `5,20,35,50 * * * *` | `/home/greenc/repos/gh/tss/loaders/upload_outbox_iabw.py --token-file /home/greenc/.config/tss/token >>& /home/greenc/repos/gh/tss/logs/tss_upload.log` | Tail new eventstreams rows → POST to TSS (live). Runs 5 min after the IABW `cron-run` cycle. Must run where the live iabotwatch db is. |
 | `35 3 * * *` | `/home/greenc/repos/gh/tss/loaders/sync_medic_iabotdb.sh >>& /home/greenc/repos/gh/tss/logs/medic_iabotdb.log` | rsync new iabget.done from rabbit's local disk + ingest newly-completed medic projects. |
 | `50 3 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_medic_enwiki.py --since-days 60 >>& /home/greenc/repos/gh/tss/logs/medic_enwiki.log` | Compute enwiki-repair stats on rabbit for projects finished in the last 60 days + ingest newly-finished ones. |
+| `5 4 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_medic_intl.py >>& /home/greenc/repos/gh/tss/logs/medic_intl.log` | Count MedicI's edits per wiki on rabbit, for finished domains + post new and changed projects. |
+| `10 4 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_medic_intl_iabotdb.py >>& /home/greenc/repos/gh/tss/logs/medic_intl_iabotdb.log` | Post MedicI's new IABot-DB inserts and set-alive rows, for finished domains, to `medic_iabotdb`. |
 | `35 4 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_arcstat.py --local-file /home/greenc/toolforge/arcstat/db/master.db >>& /home/greenc/repos/gh/tss/logs/arcstat.log` | Daily: re-post arcstat inventory from master.db (deferred) + trigger gauge rebuild. Sites update on their own cron throughout the day, often 1+/day. |
 | `5 5 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_numberofurl.py >>& /home/greenc/repos/gh/tss/logs/numberofurl.log` | Daily check: load the new monthly Commons snapshot from the local `datau.tab` (no-op if that snapshot date is already loaded) + gauge rebuild. |
 | `30 9 * * *` | `/home/greenc/repos/gh/tss/loaders/pull_iabotdb_dumps.py >>& /home/greenc/repos/gh/tss/logs/iabotdb_dumps.log` | Daily check: post any new IABot-DB dump stats TSV from rabbit (no-op until a new dump lands, about every 45 days) + gauge rebuild. Runs after rabbit's 06:50 `iabotdb_dumpstats` job. |
@@ -309,6 +316,9 @@ for a full deployment. slater's crontab runs under tcsh, so redirects are `>>&`.
 35 3 * * * /home/greenc/repos/gh/tss/loaders/sync_medic_iabotdb.sh >>& /home/greenc/repos/gh/tss/logs/medic_iabotdb.log
 # WaybackMedic enwiki-repair daily sync (remote compute on rabbit -> TSS)
 50 3 * * * /home/greenc/repos/gh/tss/loaders/pull_medic_enwiki.py --since-days 60 >>& /home/greenc/repos/gh/tss/logs/medic_enwiki.log
+# MedicI edits per wiki, then its own IABot-DB rows (rabbit + sheep's closed list -> TSS)
+5 4 * * * /home/greenc/repos/gh/tss/loaders/pull_medic_intl.py >>& /home/greenc/repos/gh/tss/logs/medic_intl.log
+10 4 * * * /home/greenc/repos/gh/tss/loaders/pull_medic_intl_iabotdb.py >>& /home/greenc/repos/gh/tss/logs/medic_intl_iabotdb.log
 # arcstat archive-URL inventory (gauge) daily sync (master.db -> TSS)
 35 4 * * * /home/greenc/repos/gh/tss/loaders/pull_arcstat.py --local-file /home/greenc/toolforge/arcstat/db/master.db >>& /home/greenc/repos/gh/tss/logs/arcstat.log
 # numberofurl external-URL inventory (gauge) daily check (Commons .tab -> TSS)
@@ -516,6 +526,46 @@ only recently-finished projects and posts the new ones (per-project done-set in
 crash/re-run re-reads the fast stream and re-sends nothing. Not freshness-monitored
 (sporadic manual batches would false-alarm).
 
+### WaybackMedic (medic_intl)
+
+MedicI is WaybackMedic's international version: it edits every wiki except enwiki, and does
+less than Medic. It has one folder per domain and wiki,
+`rabbit:/home/greenc/sharedNFS/medici/meta/<id>/<id>.<range>.<wiki>/`. `pull_medic_intl.py`
+counts them with the rules of WaybackMedic's `scripts/stats.medici`, but per wiki (`entity` =
+dbname). Only rows of saved articles count:
+
+| metric | from |
+|---|---|
+| `pages_edited` | names in `discovered.done` |
+| `links_moved` | `move` rows in `medici.changes` + `medici.changes.saved` |
+| `status_to_live` | `move` rows noted `status X to Y` or `status X removed` |
+| `status_live_added` | `move` rows noted `status added...` |
+| `status_to_dead` | `deadtag` rows noted `status set to ...` |
+| `deadlink_added` | the other `deadtag` rows |
+
+- **Finished domains only.** A project is loaded when it and its domain are both in
+  `sheep:~/mi/midb/closed.tsv` (rabbit reads it over ssh). If the list can't be read or is
+  empty, nothing is sent. A project whose counts change later (`midget redo`) is sent again.
+- **Date** = the first `push2wiki end` in the project's `runlog`, never a file mtime: a redo
+  moves mtimes, and a new date would make a second row (`ts` is in the unique key).
+- **Wikis are not listed anywhere.** The end of the folder name gives the wiki: `es` =
+  eswiki; `es.wikisource` or `eswikisource` = eswikisource; `commonswiki`. It must be in
+  `wikinames.json`, or the project is held back with a warning until it is.
+- **IABot DB.** MedicI's IMP batches are in Medic's `metaimp/`, so `medic_iabotdb` already has
+  them: never add them here. Its other two IABot logs (`gapinsert.log`, urls new to IABot;
+  `newalive.log`, urls set to alive) go to `medic_iabotdb` through
+  `pull_medic_intl_iabotdb.py`, as `records_added` + `set_permadead`/`set_paywall`, and `set_alive`.
+
+First load, on slater, after applying `sql/seed.sql` on Toolforge and issuing the token:
+```bash
+./loaders/pull_medic_intl.py --dry-run           # compare with stats.medici
+./loaders/pull_medic_intl.py                     # about 7,000 events, live rollups
+./loaders/pull_medic_intl_iabotdb.py --dry-run
+./loaders/pull_medic_intl_iabotdb.py
+# only now deploy the web files (groups.json, en.json, analysis.json): tsssave.sh
+```
+Not freshness-monitored (it depends on when domains close).
+
 ### arcstat (the gauge source)
 
 Archive-URL **inventory** (levels, not work-per-period): one line per `(site, reading)`
@@ -720,7 +770,7 @@ records byte offsets in `~/.config/tss/outbox_iabw.state`.
 never in git; the DB holds only its SHA-256 hash.
 - tss tool on Toolforge: `~/.config/tss/token_booksup`, `~/.config/tss/token_iabotapi`.
 - slater: `~/.config/tss/token` (eventstreams), `token_arcstat`, `token_medic_iabotdb`,
-  `token_medic_enwiki`, `token_numberofurl`, `token_iabotdb_dumps`.
+  `token_medic_enwiki`, `token_medic_intl`, `token_numberofurl`, `token_iabotdb_dumps`.
 
 `manage_tokens.py rotate` writes the new token on Toolforge. For a slater source, copy it
 down (`ssh tools 'become tss cat …' > ~/.config/tss/…`), confirm the loader works, then

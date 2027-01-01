@@ -63,6 +63,10 @@
                 [
                   "medic_enwiki",
                   "links_moved"
+                ],
+                [
+                  "medic_intl",
+                  "links_moved"
                 ]
               ]
             }

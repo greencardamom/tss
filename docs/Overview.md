@@ -2,32 +2,32 @@
 
 What TSS is and where its figures come from
 
-(as of 7 December 2026\)
+(as of 31 December 2026\)
 
 This short (mostly tables) introduction is for someone new to TARB who is meeting TSS for the first time.
 
 ## What TSS is
 
-TSS (TARB Stats Server) is a data platform designed to store values over time. It collects 16 datasets from other programs that record the work done on wikis by TARB tools and other editors. It then computes and serves daily, monthly, and yearly figures for each one through a dashboard ([tss.toolforge.org](https://tss.toolforge.org)) and a public API.
+TSS (TARB Stats Server) is a data platform designed to store values over time. It collects 17 datasets from other programs that record the work done on wikis by TARB tools and other editors. It then computes and serves daily, monthly, and yearly figures for each one through a dashboard ([tss.toolforge.org](https://tss.toolforge.org)) and a public API.
 
-Ten **activity** datasets track the work done by bots and users, on each wiki and across all covered wikis. These figures measure actions, like links added or page edits, which can be summed over a time period.
+Eleven **activity** datasets track the work done by bots and users, on each wiki and across all covered wikis. These figures measure actions, like links added or page edits, which can be summed over a time period.
 
 Six **inventory** datasets offer snapshots: three of the archive links and archive.org media on the covered wikis, and three of the links stored in IABot’s own database. These measure only what links were present, not when or how they got there. Like bank statements, they should be compared, not added.
 
 ## The activity being tracked
 
-Three of the ten activity datasets track links added by human editors or bots other than TARB’s. The other seven track the work of four TARB tools:
+Three of the eleven activity datasets track links added by human editors or bots other than TARB’s. The other eight track the work of four TARB tools:
 
 | Working tool | What it does |
 | :---- | :---- |
 | InternetArchiveBot (IABot) | Adds archived copies to broken and working links, on more than 400 wikis |
-| WaybackMedic | Fixes link problems IABot misses, on English Wikipedia and in IABot’s database of links and their archived copies |
+| WaybackMedic | Fixes link problems IABot misses, on English Wikipedia, on more than 150 other wikis, and in IABot’s database of links and their archived copies |
 | LAMP | A bot that links citations to books and other items held at archive.org, on over 200 wikis |
 | BooksUp | A website and gadget (an add-on to the Wikipedia edit window) that let human editors add LAMP’s suggested book and journal links |
 
 ## The raw data pipelines
 
-TSS does not produce any of its raw data. It relies on other programs, most of which run on external servers, to record the raw data it stores. Each recording tool has a loader script (WaybackMedic has three) that sends its records on a schedule to TSS’s write API. Every raw record is stored in an event table, and TSS computes daily, monthly, and yearly figures into a rollup table, which the dashboard and the public API read.
+TSS does not produce any of its raw data. It relies on other programs, most of which run on external servers, to record the raw data it stores. Each recording tool has a loader script (WaybackMedic has five) that sends its records on a schedule to TSS’s write API. Every raw record is stored in an event table, and TSS computes daily, monthly, and yearly figures into a rollup table, which the dashboard and the public API read.
 
 The recording tools listed below only partially overlap with the working tools above. IABotWatch, arcstat, and Numberofurl only record so they are new in this list. Meanwhile, LAMP has no loader of its own: its links are counted by IABotWatch. Despite its name, IABotWatch continuously watches Wikimedia’s edit stream (EventStreams), and records six datasets, only one of which covers IABot.
 
@@ -35,16 +35,18 @@ The recording tools listed below only partially overlap with the working tools a
 | :---- | :---- |
 | **InternetArchiveBot** (IABot) → | pull\_iabotapi.py |
 | **WaybackMedic** (English Wikipedia) → | pull\_medic\_enwiki.py |
+| **WaybackMedic** (other wikis) → | pull\_medic\_intl.py |
 | **WaybackMedic** (IABot’s database) → | sync\_medic\_iabotdb.sh |
+| **WaybackMedic** (IABot’s database, from its work on other wikis) → | pull\_medic\_intl\_iabotdb.py |
 | **BooksUp** → | pull\_booksup.py |
 | **IABotWatch** (reads the edit stream) \- six datasets → | upload\_outbox\_iabw.py |
 | **arcstat** \- two datasets → | pull\_arcstat.py |
 | **Numberofurl** → | pull\_numberofurl.py |
 | **WaybackMedic** (IABot database dumps) → | pull\_iabotdb\_dumps.py |
 
-## The 16 datasets
+## The 17 datasets
 
-The tables below list the 16 datasets by the names TSS uses, grouped by where their figures come from.
+The tables below list the 17 datasets by the names TSS uses, grouped by where their figures come from.
 
 ### Tools that keep their own statistics (activity)
 
@@ -54,6 +56,7 @@ IABot, WaybackMedic, and BooksUp each record their own work, and their loaders c
 | :---- | :---- | :---- |
 | Internet Archive Bot (via bot API) | iabotapi | Links and edits by the IABot account, on all wikis |
 | WaybackMedic on English Wikipedia | medic\_enwiki | WaybackMedic’s repairs on English Wikipedia |
+| WaybackMedic on other wikis | medic\_intl | WaybackMedic’s repairs on wikis other than English Wikipedia, by wiki |
 | WaybackMedic on IABot DB | medic\_iabotdb | WaybackMedic’s changes to IABot’s database |
 | BooksUp website and gadget | booksup | Edits, links and API calls through BooksUp |
 

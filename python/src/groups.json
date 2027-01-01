@@ -114,6 +114,20 @@
       ]
     }
   ],
+  "medic_intl": [
+    {
+      "id": "medic_intl",
+      "label_key": "group.medic_intl",
+      "metrics": [
+        "pages_edited",
+        "links_moved",
+        "status_to_live",
+        "status_live_added",
+        "status_to_dead",
+        "deadlink_added"
+      ]
+    }
+  ],
   "medic_iabotdb": [
     {
       "id": "medic_iabotdb",
@@ -127,7 +141,8 @@
         "set_alive",
         "set_paywall",
         "set_permadead",
-        "set_permalive"
+        "set_permalive",
+        "records_added"
       ]
     }
   ],
@@ -265,6 +280,7 @@
     "es_lamp_sim",
     "es_media_users",
     "medic_enwiki",
+    "medic_intl",
     "medic_iabotdb",
     "booksup",
     "arcstat_links",
